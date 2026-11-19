@@ -31,7 +31,8 @@ import {
     UPDATE_FEE_SHARES_EVENT_DISC,
 } from './social-fee-index.js';
 import { planClaims, type PlannedClaim, type TopLevelInstruction } from './claim-attribution.js';
-import { decodeDistributeCreatorFeesEvent, EVENT_DISCRIMINATORS, eventDiscriminator, programDataPayloads } from './pump-events.js';
+import { decodeDistributeCreatorFeesEvent, EVENT_DISCRIMINATORS, eventDiscriminator, isSolQuote, programDataPayloads } from './pump-events.js';
+import { onchainClaimVerdict } from './first-claim.js';
 import type { FeeClaimEvent, ClaimDistributionEvidence } from './types.js';
 import {
     CLAIM_EVENT_DISCRIMINATORS,
@@ -133,11 +134,9 @@ export function evidenceForSocialFeePda(
     return [...byMint.values()];
 }
 
-const SOL_QUOTE_ALIASES = new Set([WSOL_MINT, '11111111111111111111111111111111']);
-
 /** A distribution with no V2 quote_mint, or the system id, was paid in SOL. */
 function sameQuote(a: string | undefined, b: string | undefined): boolean {
-    const norm = (m: string | undefined) => (!m || SOL_QUOTE_ALIASES.has(m) ? WSOL_MINT : m);
+    const norm = (m: string | undefined) => (isSolQuote(m) ? WSOL_MINT : m);
     return norm(a) === norm(b);
 }
 
@@ -185,9 +184,37 @@ export function evidenceFromPdaHistory(
     }];
 }
 
+const SOCIAL_CLAIM_LOG_LINE = 'Program log: Instruction: ClaimSocialFeePda';
+
 /** True when a transaction's logs show a social fee PDA withdrawal. */
 export function isSocialClaimLog(logs: string[]): boolean {
-    return logs.some((line) => line.includes('Program log: Instruction: ClaimSocialFeePda'));
+    return logs.some((line) => line.includes(SOCIAL_CLAIM_LOG_LINE));
+}
+
+/**
+ * Distributions in a previous claim's transaction that were still in the PDA
+ * after that claim: only those logged after its last withdrawal. pump.fun's
+ * own flow distributes and then claims in one transaction, and that claim
+ * already took what it distributed; counting it again let an old coin's fees
+ * outweigh the coin that actually filled the PDA since.
+ */
+export function distributionsAfterLastSocialClaim(logs: string[]): ParsedDistribution[] {
+    let last = -1;
+    logs.forEach((line, index) => {
+        if (line.includes(SOCIAL_CLAIM_LOG_LINE)) last = index;
+    });
+    return parseTransactionDistributions(logs.slice(last + 1));
+}
+
+/** True when the claim event's own lifetime counters show an earlier withdrawal. */
+function isOnchainRepeat(event: FeeClaimEvent): boolean {
+    return onchainClaimVerdict({
+        amount: event.amountLamports,
+        lifetimeSol: event.lifetimeClaimedLamports,
+        lifetimeStable: event.lifetimeStableClaimedRaw,
+        quoteMint: event.quoteMint,
+        isFake: false,
+    }) === 'repeat';
 }
 
 export function expandAttributedClaimEvents(event: FeeClaimEvent): FeeClaimEvent[] {
@@ -756,8 +783,12 @@ export class ClaimMonitor {
             }));
             for (const planned of planClaims(instructions, tx.meta.logMessages ?? [])) {
                 const event = this.buildClaimEvent(signature, slot, timestamp, tx, planned);
+                // The history walk costs up to HISTORY_MAX_TX + 1 RPC calls, so
+                // it is skipped for a withdrawal the chain already marks as a
+                // repeat: the feed never posts those, whatever coin paid them.
                 if (event && event.claimType === 'claim_social_fee_pda' && !event.isFake
-                    && event.socialFeePda && !event.transactionDistributions?.length) {
+                    && event.socialFeePda && !event.transactionDistributions?.length
+                    && !isOnchainRepeat(event)) {
                     event.transactionDistributions = await this.historyEvidence(event);
                 }
                 if (event) {
@@ -971,8 +1002,11 @@ export class ClaimMonitor {
                     commitment: 'confirmed', maxSupportedTransactionVersion: 0,
                 }));
                 const logs = tx?.meta?.logMessages ?? [];
+                if (isSocialClaimLog(logs)) {
+                    distributions.push(...distributionsAfterLastSocialClaim(logs));
+                    break;
+                }
                 distributions.push(...parseTransactionDistributions(logs));
-                if (isSocialClaimLog(logs)) break;
             }
             const evidence = evidenceFromPdaHistory(distributions, pda, BigInt(event.amountLamports), event.quoteMint);
             if (evidence.length) {
