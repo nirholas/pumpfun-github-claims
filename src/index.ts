@@ -35,6 +35,7 @@ import {
     isReportedDelivery,
     isRejectedDelivery,
     TELEGRAM_CAPTION_LIMIT,
+    fitTelegramMessage,
     telegramTextLength,
     withTelegramRetry,
 } from './delivery.js';
@@ -135,7 +136,7 @@ async function main(): Promise<void> {
     async function postToChannel(message: string, opts: PostOptions): Promise<number> {
         guardPost(opts.kind);
         try {
-            const sent = await withTelegramRetry(() => bot.api.sendMessage(config.channelId, message, {
+            const sent = await withTelegramRetry(() => bot.api.sendMessage(config.channelId, fitTelegramMessage(message), {
                 parse_mode: 'HTML',
                 link_preview_options: { is_disabled: true },
                 ...(opts.replyTo ? { reply_parameters: { message_id: opts.replyTo, allow_sending_without_reply: true } } : {}),

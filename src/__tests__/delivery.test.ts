@@ -13,6 +13,7 @@ import {
     isReportedDelivery,
     isRejectedDelivery,
     TELEGRAM_CAPTION_LIMIT,
+    fitTelegramMessage,
     telegramRetryDelayMs,
     telegramTextLength,
     withTelegramRetry,
@@ -297,5 +298,25 @@ describe('telegramTextLength', () => {
 
     it('flags a full claim card as too long for a photo caption', () => {
         expect(telegramTextLength('x'.repeat(TELEGRAM_CAPTION_LIMIT + 1))).toBeGreaterThan(TELEGRAM_CAPTION_LIMIT);
+    });
+});
+
+describe('fitTelegramMessage', () => {
+    it('leaves a message within the limit untouched', () => {
+        const html = '<b>title</b>\nline';
+        expect(fitTelegramMessage(html)).toBe(html);
+    });
+
+    it('drops whole lines from the end and marks the cut', () => {
+        const lines = Array.from({ length: 10 }, (_, i) => `<a href="https://x.example/${i}">${'y'.repeat(9)}</a>`);
+        const fitted = fitTelegramMessage(lines.join('\n'), 35);
+        expect(fitted).toBe([lines[0], lines[1], lines[2], '…'].join('\n'));
+        expect(telegramTextLength(fitted)).toBeLessThanOrEqual(35);
+        expect(fitted.match(/<a /g)?.length).toBe(fitted.match(/<\/a>/g)?.length);
+    });
+
+    it('cannot cut a single over-long line and leaves it as is', () => {
+        const line = 'z'.repeat(50);
+        expect(fitTelegramMessage(line, 10)).toBe(line);
     });
 });

@@ -29,6 +29,27 @@ export function telegramTextLength(html: string): number {
         .length;
 }
 
+/** Telegram's limit on a text message, counted the same way. */
+export const TELEGRAM_MESSAGE_LIMIT = 4096;
+
+/**
+ * Trim a card to Telegram's message limit by dropping whole lines from the
+ * end. Telegram rejects an over-long message outright, which would lose the
+ * card; every card line is a self-contained HTML fragment, so cutting between
+ * lines never leaves a tag open.
+ */
+export function fitTelegramMessage(html: string, limit = TELEGRAM_MESSAGE_LIMIT): string {
+    if (telegramTextLength(html) <= limit) return html;
+    const lines = html.split('\n');
+    const marker = '…';
+    while (lines.length > 1 && telegramTextLength(lines.join('\n')) + 1 + marker.length > limit) {
+        lines.pop();
+    }
+    const kept = lines.join('\n');
+    // A single line longer than the limit has no safe cut point; leave it to Telegram.
+    return telegramTextLength(kept) + 1 + marker.length > limit ? kept : `${kept}\n${marker}`;
+}
+
 /**
  * How long to wait before retrying a failed Telegram call, or null when the
  * call must not be retried.
