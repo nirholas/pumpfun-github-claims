@@ -4,7 +4,7 @@
  * These test the pure utility functions which don't require API access.
  */
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
     getInfluencerTier,
     formatFollowerCount,
@@ -99,4 +99,55 @@ describe('influencerLabel', () => {
     it('returns empty string for null tier', () => {
         expect(influencerLabel(null)).toBe('');
     });
+});
+
+// ── fetchXProfile ────────────────────────────────────────────────────────────
+
+describe('fetchXProfile', () => {
+    afterEach(() => {
+        vi.unstubAllEnvs();
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+        vi.resetModules();
+    });
+
+    async function loadWithCredentials() {
+        vi.stubEnv('X_AUTH_TOKEN', 'test-cookie');
+        vi.resetModules();
+        vi.spyOn(console, 'info').mockImplementation(() => {});
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        return import('../x-client.js');
+    }
+
+    it('reads followers and verification from the GraphQL user result', async () => {
+        const { fetchXProfile } = await loadWithCredentials();
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+            ok: true,
+            json: () => Promise.resolve({ data: { user: { result: {
+                is_blue_verified: true,
+                legacy: { screen_name: 'nichxbt', name: 'nich', followers_count: 12345, friends_count: 10, statuses_count: 99 },
+            } } } }),
+        }));
+        expect(await fetchXProfile('nichxbt')).toMatchObject({
+            username: 'nichxbt', followers: 12345, following: 10, verified: true, tweetCount: 99,
+            url: 'https://x.com/nichxbt',
+        });
+    });
+
+    it('treats an unexpected response shape as no profile', async () => {
+        const { fetchXProfile } = await loadWithCredentials();
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ data: { user: 'nope' } }) }));
+        expect(await fetchXProfile('shapeless')).toBeNull();
+    });
+
+    it.each(['i/communities/123', 'bad handle', 'x'.repeat(16), 'name\nINJECTED'])(
+        'makes no request for %j, which cannot be an X handle',
+        async (handle) => {
+            const { fetchXProfile } = await loadWithCredentials();
+            const fetchMock = vi.fn();
+            vi.stubGlobal('fetch', fetchMock);
+            expect(await fetchXProfile(handle)).toBeNull();
+            expect(fetchMock).not.toHaveBeenCalled();
+        },
+    );
 });

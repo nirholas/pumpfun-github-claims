@@ -111,6 +111,18 @@ function setCache(username: string, data: XProfile | null, ttl: number = CACHE_T
     }
 }
 
+/** X usernames: 1-15 letters, digits or underscores. */
+const X_HANDLE = /^[A-Za-z0-9_]{1,15}$/;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+}
+
+/** `value[key]` when `value` is an object, otherwise undefined. */
+function field(value: unknown, key: string): unknown {
+    return isRecord(value) ? value[key] : undefined;
+}
+
 // ============================================================================
 // GraphQL URL builder (same as xactions buildGraphQLUrl)
 // ============================================================================
@@ -137,6 +149,10 @@ function buildGraphQLUrl(username: string): string {
  */
 export async function fetchXProfile(username: string): Promise<XProfile | null> {
     if (!X_AUTH_TOKEN) return null;
+    // Handles come from GitHub profiles and token metadata. Anything that is
+    // not a valid X handle cannot match an account, so it costs no request
+    // and never reaches a log line.
+    if (!X_HANDLE.test(username)) return null;
 
     const cached = getCached(username);
     if (cached !== undefined) return cached;
@@ -174,17 +190,14 @@ export async function fetchXProfile(username: string): Promise<XProfile | null> 
             return null;
         }
 
-        /* eslint-disable @typescript-eslint/no-explicit-any */
-        const body = (await resp.json()) as any;
-        const userResult = body?.data?.user?.result;
-        if (!userResult || userResult.__typename === 'UserUnavailable') {
+        const userResult = field(field(field(await resp.json(), 'data'), 'user'), 'result');
+        if (!isRecord(userResult) || userResult.__typename === 'UserUnavailable') {
             setCache(username, null);
             return null;
         }
 
-        const legacy = userResult.legacy as Record<string, any> | undefined;
-        /* eslint-enable @typescript-eslint/no-explicit-any */
-        if (!legacy) {
+        const legacy = userResult.legacy;
+        if (!isRecord(legacy)) {
             setCache(username, null);
             return null;
         }
