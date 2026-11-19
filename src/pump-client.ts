@@ -179,7 +179,7 @@ async function fetchTokenInfoPump(mint: string): Promise<TokenInfo | null> {
             [description, website, twitter, telegram, metadataUri].join(' '),
         );
         // Also check if the website itself is a GitHub URL
-        if (website && /github\.com/i.test(website) && !githubUrls.some(u => u === website)) {
+        if (isGitHubUrl(website) && !githubUrls.some(u => u === website)) {
             githubUrls.push(website);
         }
 
@@ -365,6 +365,21 @@ export async function fetchCreatorProfile(wallet: string): Promise<CreatorProfil
 // ============================================================================
 
 const GITHUB_RE = /https?:\/\/github\.com\/[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)?/gi;
+
+/**
+ * True for an http(s) URL on github.com itself. A substring test let a
+ * website such as `https://evil.example/github.com/dev` be shown on a card as
+ * the coin's GitHub repository.
+ */
+export function isGitHubUrl(value: string): boolean {
+    try {
+        const url = new URL(value);
+        return (url.protocol === 'https:' || url.protocol === 'http:')
+            && /^(www\.)?github\.com$/i.test(url.hostname);
+    } catch {
+        return false;
+    }
+}
 
 /** Extract GitHub URLs from token description or metadata. */
 export function extractGithubUrls(text: string): string[] {
