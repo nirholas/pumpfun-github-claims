@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { parseGitHubRepo, fetchGitHubRepo, fetchGitHubUser, fetchRepoFromUrls, fetchGitHubUserFromUrls } from '../github-client.js';
+import { parseGitHubRepo, fetchGitHubRepo, fetchGitHubUser, fetchGitHubUserById, fetchRepoFromUrls, fetchGitHubUserFromUrls } from '../github-client.js';
 
 // ── parseGitHubRepo ──────────────────────────────────────────────────────────
 
@@ -174,6 +174,46 @@ describe('fetchGitHubUser', () => {
         expect(result!.followers).toBe(150);
         expect(result!.publicRepos).toBe(42);
         expect(result!.twitterUsername).toBe('testdev_x');
+    });
+});
+
+// ── fetchGitHubUserById ──────────────────────────────────────────────────────
+
+describe('fetchGitHubUserById', () => {
+    const originalFetch = globalThis.fetch;
+
+    afterEach(() => {
+        globalThis.fetch = originalFetch;
+    });
+
+    it('reads the profile in one call to GET /user/{account_id}', async () => {
+        const fetchMock = vi.fn().mockResolvedValue({
+            ok: true,
+            json: () => Promise.resolve({ login: 'octocat', id: 583231, created_at: '2011-01-25T18:44:36Z' }),
+        });
+        globalThis.fetch = fetchMock;
+
+        const user = await fetchGitHubUserById('583231');
+        expect(user?.login).toBe('octocat');
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(String(fetchMock.mock.calls[0]![0])).toBe('https://api.github.com/user/583231');
+
+        // Cached under the ID and the login.
+        expect(await fetchGitHubUserById('583231')).toEqual(user);
+        expect(await fetchGitHubUser('OctoCat')).toEqual(user);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['', '0', '-5', '12a', '../users/x', '1e3'])('refuses a non-numeric account ID %j without a request', async (id) => {
+        const fetchMock = vi.fn();
+        globalThis.fetch = fetchMock;
+        expect(await fetchGitHubUserById(id)).toBeNull();
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('returns null for an unknown account', async () => {
+        globalThis.fetch = vi.fn().mockResolvedValue({ ok: false, status: 404 });
+        expect(await fetchGitHubUserById('999999999991')).toBeNull();
     });
 });
 

@@ -183,7 +183,7 @@ export async function fetchGitHubRepo(owner: string, repo: string): Promise<GitH
             createdAt: String(raw.created_at ?? ''),
             defaultBranch: String(raw.default_branch ?? 'main'),
             isFork: Boolean(raw.fork),
-            topics: Array.isArray(raw.topics) ? (raw.topics as string[]).slice(0, 5) : [],
+            topics: Array.isArray(raw.topics) ? raw.topics.filter((t): t is string => typeof t === 'string').slice(0, 5) : [],
             htmlUrl: String(raw.html_url ?? `https://github.com/${owner}/${repo}`),
             ownerAvatar: String((raw.owner as Record<string, unknown>)?.avatar_url ?? ''),
             commitCount: null,
@@ -224,47 +224,69 @@ export async function fetchGitHubUserFromUrls(githubUrls: string[]): Promise<Git
     return null;
 }
 
-/** Fetch GitHub user profile. Returns null if user not found or API fails. */
-export async function fetchGitHubUser(username: string): Promise<GitHubUserInfo | null> {
-    const key = username.toLowerCase();
-    const cached = getCached(userCache, key);
+
+/**
+ * GET one GitHub user resource and cache the result under `cacheKey` (and,
+ * on success, under the login too). `label` names the user in logs.
+ */
+async function fetchUser(url: string, cacheKey: string, label: string): Promise<GitHubUserInfo | null> {
+    const cached = getCached(userCache, cacheKey);
     if (cached !== undefined) return cached;
 
     try {
-        const resp = await fetch(`${GITHUB_API}/users/${encodeURIComponent(username)}`, {
+        const resp = await fetch(url, {
             headers: authHeaders(),
             signal: AbortSignal.timeout(8_000),
         });
 
         if (!resp.ok) {
             if (resp.status === 404) {
-                setCache(userCache, key, null, REPO_CACHE_TTL);
+                setCache(userCache, cacheKey, null, REPO_CACHE_TTL);
                 return null;
             }
             if (resp.status === 403 || resp.status === 429) {
-                log.warn('GitHub API rate limited (%d) for user %s', resp.status, username);
-                setCache(userCache, key, null, 30_000); // short cooldown to avoid hammering
+                log.warn('GitHub API rate limited (%d) for user %s', resp.status, label);
+                setCache(userCache, cacheKey, null, 30_000); // short cooldown to avoid hammering
                 return null;
             }
-            log.warn('GitHub API %d for user %s', resp.status, username);
+            log.warn('GitHub API %d for user %s', resp.status, label);
             return null;
         }
 
-        const raw = (await resp.json()) as Record<string, unknown>;
-        const info = parseUserResponse(raw, username);
+        const raw: unknown = await resp.json();
+        if (!raw || typeof raw !== 'object') return null;
+        const info = parseUserResponse(raw as Record<string, unknown>);
+        if (!info.login) return null;
 
-        setCache(userCache, key, info, REPO_CACHE_TTL);
+        setCache(userCache, cacheKey, info, REPO_CACHE_TTL);
+        setCache(userCache, info.login.toLowerCase(), info, REPO_CACHE_TTL);
         return info;
     } catch (err) {
-        log.error('GitHub user fetch failed for %s: %s', username, err);
+        log.error('GitHub user fetch failed for %s: %s', label, err);
         return null;
     }
 }
 
+/** Fetch GitHub user profile. Returns null if user not found or API fails. */
+export async function fetchGitHubUser(username: string): Promise<GitHubUserInfo | null> {
+    return fetchUser(`${GITHUB_API}/users/${encodeURIComponent(username)}`, username.toLowerCase(), username);
+}
+
+/**
+ * Fetch a GitHub user profile by the numeric account ID a claim event carries,
+ * with GET /user/{account_id}. One call, and unlike a login the ID never
+ * changes hands. Returns null for an ID that is not a positive integer, an
+ * unknown account, or an API failure.
+ */
+export async function fetchGitHubUserById(userId: string): Promise<GitHubUserInfo | null> {
+    if (!/^[1-9]\d*$/.test(userId)) return null;
+    return fetchUser(`${GITHUB_API}/user/${userId}`, `id:${userId}`, `#${userId}`);
+}
+
 /** Parse a raw GitHub API user response into GitHubUserInfo. */
-function parseUserResponse(raw: Record<string, unknown>, fallbackLogin = ''): GitHubUserInfo {
+function parseUserResponse(raw: Record<string, unknown>): GitHubUserInfo {
     return {
-        login: String(raw.login ?? fallbackLogin),
+        login: typeof raw.login === 'string' ? raw.login : '',
         name: raw.name ? String(raw.name) : null,
         bio: raw.bio ? String(raw.bio) : null,
         htmlUrl: String(raw.html_url ?? ''),
@@ -281,48 +303,6 @@ function parseUserResponse(raw: Record<string, unknown>, fallbackLogin = ''): Gi
     };
 }
 
-/**
- * Fallback: resolve a numeric GitHub user ID to a username via the public
- * list-users endpoint (GET /users?since=<id-1>&per_page=1).
- * No auth required, but only returns login/id/avatar — then we fetch full profile.
- */
-async function resolveUserIdViaList(userId: string): Promise<GitHubUserInfo | null> {
-    const numId = Number(userId);
-    if (!Number.isInteger(numId) || numId <= 0) return null;
-
-    try {
-        // Use a window of 20 to handle gaps from deleted accounts
-        const since = Math.max(0, numId - 1);
-        const resp = await fetch(`${GITHUB_API}/users?since=${since}&per_page=20`, {
-            headers: authHeaders(),
-            signal: AbortSignal.timeout(8_000),
-        });
-        if (!resp.ok) return null;
-        const list = (await resp.json()) as Array<Record<string, unknown>>;
-        const match = list.find((u) => Number(u.id) === numId);
-        if (!match?.login) {
-            log.warn('GitHub: user ID %s not found in list (since=%d, returned %d)', userId, since, list.length);
-            return null;
-        }
-        // Fetch the full profile by username (public endpoint)
-        return await fetchGitHubUser(String(match.login));
-    } catch {
-        return null;
-    }
-}
-
-/** Fetch GitHub user profile by numeric user ID. Returns null if not found. */
-export async function fetchGitHubUserById(userId: string): Promise<GitHubUserInfo | null> {
-    const cacheKey = `id:${userId}`;
-    const cached = getCached(userCache, cacheKey);
-    if (cached !== undefined) return cached;
-
-    // GitHub REST API GET /user/{account_id} expects a node_id (base64 string),
-    // not a numeric integer ID — so we go straight to the list-based lookup.
-    const result = await resolveUserIdViaList(userId);
-    setCache(userCache, cacheKey, result, result ? REPO_CACHE_TTL : 60_000);
-    return result;
-}
 
 // ============================================================================
 // Utilities
