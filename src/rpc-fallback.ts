@@ -95,8 +95,8 @@ export class RpcFallback {
         if (this.currentIndex !== prev) {
             log.warn(
                 'RPC fallback: %s → %s',
-                maskUrl(this.urls[prev]!),
-                maskUrl(this.urls[this.currentIndex]!),
+                maskRpcUrl(this.urls[prev]!),
+                maskRpcUrl(this.urls[this.currentIndex]!),
             );
         }
     }
@@ -130,7 +130,7 @@ export class RpcFallback {
                 if (isRetryable && attempt < this.urls.length - 1) {
                     log.warn(
                         'RPC call failed on %s (%s), trying next endpoint',
-                        maskUrl(this.currentUrl),
+                        maskRpcUrl(this.currentUrl),
                         msg.slice(0, 80),
                     );
                     this.reportFailure();
@@ -147,16 +147,6 @@ export class RpcFallback {
     }
 }
 
-export function maskUrl(url: string): string {
-    try {
-        const u = new URL(url);
-        const path = u.pathname.length > 1 ? u.pathname.slice(0, 12) + '…' : '';
-        return `${u.hostname}${path}`;
-    } catch {
-        return url.slice(0, 30) + '…';
-    }
-}
-
 /**
  * A provider URL reduced to its hostname, safe to log or serve.
  *
@@ -170,7 +160,8 @@ export function maskRpcUrl(url: string): string {
     try {
         return new URL(url).hostname;
     } catch {
-        // Not a URL: return something short rather than echoing the input.
-        return url.slice(0, 30);
+        // Not a URL. Echoing any of it could still leak a key pasted without
+        // its scheme, so name the problem instead.
+        return 'invalid-url';
     }
 }

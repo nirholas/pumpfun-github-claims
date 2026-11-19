@@ -24,7 +24,6 @@ import type { ClaimFeedContext, CreatorClaimContext } from './formatters.js';
 import { assessImpersonation } from './impersonation.js';
 import { log, setLogLevel } from './logger.js';
 import { startHealthServer, stopHealthServer } from './health.js';
-import { maskUrl } from './rpc-fallback.js';
 import { EventStore } from './event-store.js';
 import { WebhookDispatcher } from './webhooks.js';
 import { registerAdminCommands, isMuted, type RuntimeState } from './admin.js';
@@ -63,7 +62,7 @@ async function main(): Promise<void> {
 
     log.info('PumpFun Channel Bot starting...');
     log.info('  Channel: %s', config.channelId);
-    log.info('  RPC: %s', maskUrl(config.solanaRpcUrl));
+    log.info('  RPC: %s', maskRpcUrl(config.solanaRpcUrl));
     const feeds: string[] = [];
     if (config.feed.claims) feeds.push('claims');
     if (config.feed.graduations) feeds.push('graduations');
