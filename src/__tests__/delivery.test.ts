@@ -2,6 +2,7 @@
  * Tests for delivery-failure classification and the once-per-fault reporter.
  */
 
+import { GrammyError } from 'grammy';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import {
@@ -10,6 +11,10 @@ import {
     verifyChannelAccess,
     DeliveryFailedError,
     isReportedDelivery,
+    TELEGRAM_CAPTION_LIMIT,
+    telegramRetryDelayMs,
+    telegramTextLength,
+    withTelegramRetry,
 } from '../delivery.js';
 
 const CHANNEL = '@trackpumpfun';
@@ -195,5 +200,73 @@ describe('verifyChannelAccess', () => {
     it('does not condemn the channel on a transient probe failure', async () => {
         const api = { getChatMember: async () => { throw new Error('network timeout'); } };
         await expect(verifyChannelAccess(api as never, CHANNEL, 1)).resolves.toEqual({ ok: true });
+    });
+});
+
+function telegramError(error_code: number, description: string, retry_after?: number): GrammyError {
+    return new GrammyError(
+        `Call to 'sendMessage' failed! (${error_code}: ${description})`,
+        { ok: false, error_code, description, ...(retry_after !== undefined ? { parameters: { retry_after } } : {}) },
+        'sendMessage',
+        {},
+    );
+}
+
+describe('telegramRetryDelayMs', () => {
+    it('waits the retry_after Telegram names on a 429, plus a second', () => {
+        expect(telegramRetryDelayMs(telegramError(429, 'Too Many Requests: retry after 7', 7), 0)).toBe(8_000);
+    });
+
+    it('backs off on a 5xx answer', () => {
+        expect(telegramRetryDelayMs(telegramError(502, 'Bad Gateway'), 1)).toBe(4_000);
+    });
+
+    it('does not retry a 400 whose description merely contains "500"', () => {
+        expect(telegramRetryDelayMs(telegramError(400, 'Bad Request: message to reply 500 not found'), 0)).toBeNull();
+    });
+
+    it('does not retry a network failure, which may already have been delivered', () => {
+        expect(telegramRetryDelayMs(new Error('Network request for sendMessage failed: 503'), 0)).toBeNull();
+    });
+});
+
+describe('withTelegramRetry', () => {
+    it('retries a 429 and returns the eventual result', async () => {
+        const sleeps: number[] = [];
+        let calls = 0;
+        const result = await withTelegramRetry(async () => {
+            if (++calls < 3) throw telegramError(429, 'Too Many Requests', 1);
+            return 'sent';
+        }, 3, async (ms) => { sleeps.push(ms); });
+        expect(result).toBe('sent');
+        expect(sleeps).toEqual([2_000, 2_000]);
+    });
+
+    it('gives up after maxRetries and rethrows the last error', async () => {
+        let calls = 0;
+        await expect(withTelegramRetry(async () => {
+            calls++;
+            throw telegramError(500, 'Internal Server Error');
+        }, 2, async () => {})).rejects.toBeInstanceOf(GrammyError);
+        expect(calls).toBe(3);
+    });
+
+    it('rethrows a permanent error at once', async () => {
+        let calls = 0;
+        await expect(withTelegramRetry(async () => {
+            calls++;
+            throw telegramError(400, "Bad Request: can't parse entities");
+        }, 3, async () => {})).rejects.toThrow("can't parse entities");
+        expect(calls).toBe(1);
+    });
+});
+
+describe('telegramTextLength', () => {
+    it('counts what Telegram counts: no tags, one character per entity', () => {
+        expect(telegramTextLength('<b>A &amp; B</b> <a href="https://x.example">&lt;3</a>')).toBe('A & B <3'.length);
+    });
+
+    it('flags a full claim card as too long for a photo caption', () => {
+        expect(telegramTextLength('x'.repeat(TELEGRAM_CAPTION_LIMIT + 1))).toBeGreaterThan(TELEGRAM_CAPTION_LIMIT);
     });
 });

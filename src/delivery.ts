@@ -11,9 +11,65 @@
  * should say so on line one, not after the first missed event.
  */
 
-import type { Api } from 'grammy';
+import { GrammyError, type Api } from 'grammy';
 
 import { log } from './logger.js';
+
+/** Telegram's limit on a photo caption, counted after HTML entities are parsed. */
+export const TELEGRAM_CAPTION_LIMIT = 1024;
+
+/**
+ * Length of Telegram HTML as Telegram counts it: tags removed, the entities
+ * esc() writes decoded, in UTF-16 code units (which is what String#length is).
+ */
+export function telegramTextLength(html: string): number {
+    return html
+        .replace(/<[^>]*>/g, '')
+        .replace(/&(lt|gt|quot|amp);/g, 'x')
+        .length;
+}
+
+/**
+ * How long to wait before retrying a failed Telegram call, or null when the
+ * call must not be retried.
+ *
+ * Only an answer from Telegram itself is retried: 429 after the retry_after it
+ * names, 5xx after a short backoff. A network failure is not, because the
+ * request may have been delivered before the connection dropped and Telegram
+ * offers no idempotency key; the outbox replays it instead. This used to be a
+ * substring match on the error text, so any description containing "500" (an
+ * amount, a chat id) counted as a server error.
+ */
+export function telegramRetryDelayMs(err: unknown, attempt: number): number | null {
+    if (!(err instanceof GrammyError)) return null;
+    if (err.error_code === 429) {
+        const retryAfter = err.parameters?.retry_after;
+        return typeof retryAfter === 'number' && retryAfter >= 0
+            ? (retryAfter + 1) * 1000
+            : (attempt + 1) * 2000;
+    }
+    if (err.error_code >= 500) return (attempt + 1) * 2000;
+    return null;
+}
+
+/** Run a Telegram call, retrying what telegramRetryDelayMs allows up to `maxRetries` times. */
+export async function withTelegramRetry<T>(
+    fn: () => Promise<T>,
+    maxRetries = 3,
+    sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await fn();
+        } catch (err: unknown) {
+            const delay = attempt < maxRetries ? telegramRetryDelayMs(err, attempt) : null;
+            if (delay === null) throw err;
+            const code = err instanceof GrammyError ? err.error_code : '?';
+            log.warn('Telegram %s — retry %d/%d in %dms', code, attempt + 1, maxRetries, delay);
+            await sleep(delay);
+        }
+    }
+}
 
 export type DeliveryFault =
     | 'not_a_member'

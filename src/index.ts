@@ -27,7 +27,15 @@ import { startHealthServer, stopHealthServer } from './health.js';
 import { EventStore } from './event-store.js';
 import { WebhookDispatcher } from './webhooks.js';
 import { registerAdminCommands, isMuted, type RuntimeState } from './admin.js';
-import { DeliveryReporter, verifyChannelAccess, DeliveryFailedError, isReportedDelivery } from './delivery.js';
+import {
+    DeliveryReporter,
+    verifyChannelAccess,
+    DeliveryFailedError,
+    isReportedDelivery,
+    TELEGRAM_CAPTION_LIMIT,
+    telegramTextLength,
+    withTelegramRetry,
+} from './delivery.js';
 import { DeliveryOutbox, type PendingChannelPost } from './delivery-outbox.js';
 import { Watchdog } from './watchdog.js';
 import { maskRpcUrl } from './rpc-fallback.js';
@@ -91,30 +99,6 @@ async function main(): Promise<void> {
         }),
     };
 
-    /** Retry helper for transient Telegram errors (429, 5xx). */
-    async function withRetry<T>(fn: () => Promise<T>, maxRetries = 3): Promise<T> {
-        for (let attempt = 0; attempt <= maxRetries; attempt++) {
-            try {
-                return await fn();
-            } catch (err: unknown) {
-                const msg = String(err);
-                const is429 = msg.includes('429') || msg.includes('Too Many Requests');
-                const is5xx = msg.includes('500') || msg.includes('502') || msg.includes('503');
-                if ((is429 || is5xx) && attempt < maxRetries) {
-                    // Respect Telegram retry_after if present
-                    let delay = (attempt + 1) * 2000;
-                    const retryMatch = msg.match(/retry after (\d+)/i);
-                    if (retryMatch) delay = (Number(retryMatch[1]) + 1) * 1000;
-                    log.warn('Telegram %s — retry %d/%d in %dms', is429 ? '429' : '5xx', attempt + 1, maxRetries, delay);
-                    await new Promise(r => setTimeout(r, delay));
-                    continue;
-                }
-                throw err;
-            }
-        }
-        throw new Error('Unreachable');
-    }
-
     const delivery = new DeliveryReporter(config.channelId);
 
     // Follow-up tracker: scores every posted call in its own thread.
@@ -146,7 +130,7 @@ async function main(): Promise<void> {
     async function postToChannel(message: string, opts: PostOptions): Promise<number> {
         guardPost(opts.kind);
         try {
-            const sent = await withRetry(() => bot.api.sendMessage(config.channelId, message, {
+            const sent = await withTelegramRetry(() => bot.api.sendMessage(config.channelId, message, {
                 parse_mode: 'HTML',
                 link_preview_options: { is_disabled: true },
                 ...(opts.replyTo ? { reply_parameters: { message_id: opts.replyTo, allow_sending_without_reply: true } } : {}),
@@ -164,8 +148,13 @@ async function main(): Promise<void> {
     /** Send a photo with caption to the channel. Falls back to text if photo fails. */
     async function postPhotoToChannel(imageUrl: string, caption: string, opts: PostOptions): Promise<number> {
         guardPost(opts.kind);
+        // Telegram refuses a caption over its limit, and a full claim card is
+        // well over it, so that photo call could only fail. Send text directly.
+        if (telegramTextLength(caption) > TELEGRAM_CAPTION_LIMIT) {
+            return postToChannel(caption, opts);
+        }
         try {
-            const sent = await withRetry(() => bot.api.sendPhoto(config.channelId, imageUrl, {
+            const sent = await withTelegramRetry(() => bot.api.sendPhoto(config.channelId, imageUrl, {
                 caption,
                 parse_mode: 'HTML',
                 ...(opts.keyboard ? { reply_markup: opts.keyboard } : {}),
