@@ -6,6 +6,8 @@
 
 import 'dotenv/config';
 
+import { log } from './logger.js';
+
 export interface ChannelBotConfig {
     /** Telegram Bot API token (separate bot from @pfclaimsbot) */
     telegramToken: string;
@@ -34,13 +36,13 @@ export interface ChannelBotConfig {
     pollIntervalSeconds: number;
     /** Log level */
     logLevel: 'debug' | 'info' | 'warn' | 'error';
-    /** Feed toggles */
     /**
      * Named feed profile, when FEED_PROFILE is set. A profile pins every FEED_*
      * toggle so a feed is selected by one word instead of five booleans that
      * have to agree with each other. See FEED_PROFILES.
      */
     profile?: FeedProfileName;
+    /** Feed toggles */
     feed: {
         /** GitHub social-fee-PDA first claims (Path A). */
         claims: boolean;
@@ -93,14 +95,6 @@ function toWsUrl(httpUrl: string): string | null {
     }
 }
 
-/**
- * Build the WebSocket preference list.
- *
- * SOLANA_WS_URLS (comma-separated) wins, then SOLANA_WS_URL, and whatever the
- * RPC endpoints imply is always appended so a single explicit endpoint going
- * dark still has somewhere to fail over to. Order is preserved and duplicates
- * are dropped.
- */
 export type FeedProfileName = 'github-first-claims' | 'graduations';
 
 /**
@@ -131,6 +125,14 @@ export const FEED_PROFILES: Record<FeedProfileName, ChannelBotConfig['feed']> = 
     },
 };
 
+/**
+ * Build the WebSocket preference list.
+ *
+ * SOLANA_WS_URLS (comma-separated) wins, then SOLANA_WS_URL, and whatever the
+ * RPC endpoints imply is always appended so a single explicit endpoint going
+ * dark still has somewhere to fail over to. Order is preserved and duplicates
+ * are dropped.
+ */
 export function resolveWsUrls(rpcUrls: string[]): string[] {
     const explicit = [
         ...(process.env.SOLANA_WS_URLS ?? '').split(','),
@@ -149,6 +151,54 @@ export function resolveWsUrls(rpcUrls: string[]): string[] {
     return out;
 }
 
+const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
+
+/** True for an absolute http(s) URL. */
+function isHttpUrl(value: string): boolean {
+    try {
+        const url = new URL(value);
+        return url.protocol === 'https:' || url.protocol === 'http:';
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * A positive number from the environment, or `fallback` when unset. A value
+ * that is set but not a positive number stops startup: NaN reached setTimeout
+ * as a zero delay and turned the poll loop into a busy loop against the RPC.
+ */
+function positiveNumberEnv(name: string, fallback: number, opts: { integer?: boolean; max?: number } = {}): number {
+    const raw = (process.env[name] ?? '').trim();
+    if (!raw) return fallback;
+    const value = Number(raw);
+    const valid = Number.isFinite(value) && value > 0
+        && (!opts.integer || Number.isInteger(value))
+        && (opts.max === undefined || value <= opts.max);
+    if (!valid) {
+        const kind = opts.integer ? 'a positive integer' : 'a positive number';
+        const range = opts.max !== undefined ? ` no greater than ${opts.max}` : '';
+        throw new Error(`${name} must be ${kind}${range}, got "${raw}".`);
+    }
+    return value;
+}
+
+/**
+ * Split a comma-separated list, keeping entries `accept` allows. A rejected
+ * entry is reported by position, never echoed: list entries such as webhook
+ * URLs can carry credentials.
+ */
+function listEnv(name: string, accept: (entry: string) => boolean): string[] {
+    const out: string[] = [];
+    (process.env[name] ?? '').split(',').forEach((raw, index) => {
+        const entry = raw.trim();
+        if (!entry) return;
+        if (accept(entry)) out.push(entry);
+        else log.warn('%s entry %d is malformed and was ignored', name, index + 1);
+    });
+    return out;
+}
+
 export function loadConfig(): ChannelBotConfig {
     const telegramToken = process.env.TELEGRAM_BOT_TOKEN;
     if (!telegramToken) {
@@ -157,40 +207,46 @@ export function loadConfig(): ChannelBotConfig {
         );
     }
 
-    const channelId = process.env.CHANNEL_ID;
+    const channelId = (process.env.CHANNEL_ID ?? '').trim();
     if (!channelId) {
         throw new Error(
             'CHANNEL_ID is required. Set it to @your_channel_name or the numeric chat ID.',
         );
     }
 
-    const solanaRpcUrl =
-        process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
-
-    // Validate primary RPC URL
-    try { new URL(solanaRpcUrl); } catch {
-        throw new Error(`Invalid SOLANA_RPC_URL: ${solanaRpcUrl}`);
+    if (!/^(@[A-Za-z0-9_]{4,}|-?\d+)$/.test(channelId)) {
+        throw new Error(
+            `CHANNEL_ID="${channelId}" is neither a @channel_name nor a numeric chat ID.`,
+        );
     }
 
-    // Support comma-separated fallback RPC URLs — always include primary first
-    const extraUrls = process.env.SOLANA_RPC_URLS
-        ? process.env.SOLANA_RPC_URLS.split(',').map((s) => s.trim()).filter(Boolean)
-        : [];
+    const solanaRpcUrl =
+        process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
+    // The URL is never echoed: RPC endpoints carry API keys in the path or query.
+    if (!isHttpUrl(solanaRpcUrl)) {
+        throw new Error('SOLANA_RPC_URL is not a valid http(s) URL.');
+    }
+
+    // Comma-separated fallback RPC URLs; the primary always comes first.
+    const extraUrls = (process.env.SOLANA_RPC_URLS ?? '')
+        .split(',').map((s) => s.trim()).filter(Boolean);
+    extraUrls.forEach((url, index) => {
+        if (!isHttpUrl(url)) {
+            throw new Error(`SOLANA_RPC_URLS entry ${index + 1} is not a valid http(s) URL.`);
+        }
+    });
     const solanaRpcUrls = [solanaRpcUrl, ...extraUrls.filter((u) => u !== solanaRpcUrl)];
 
     const solanaWsUrls = resolveWsUrls(solanaRpcUrls);
     const solanaWsUrl = solanaWsUrls[0];
 
-    const pollIntervalSeconds = Number.parseInt(
-        process.env.POLL_INTERVAL_SECONDS || '30',
-        10,
-    );
+    const pollIntervalSeconds = positiveNumberEnv('POLL_INTERVAL_SECONDS', 30, { integer: true });
 
-    const VALID_LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
-    const rawLogLevel = process.env.LOG_LEVEL || 'info';
-    const logLevel: ChannelBotConfig['logLevel'] = VALID_LOG_LEVELS.includes(rawLogLevel as typeof VALID_LOG_LEVELS[number])
-        ? (rawLogLevel as ChannelBotConfig['logLevel'])
-        : 'info';
+    const rawLogLevel = (process.env.LOG_LEVEL || 'info').trim().toLowerCase();
+    if (!(LOG_LEVELS as readonly string[]).includes(rawLogLevel)) {
+        throw new Error(`LOG_LEVEL="${process.env.LOG_LEVEL}" is not a level. Use one of: ${LOG_LEVELS.join(', ')}.`);
+    }
+    const logLevel = rawLogLevel as ChannelBotConfig['logLevel'];
 
     const rawProfile = (process.env.FEED_PROFILE ?? '').trim();
     let profile: FeedProfileName | undefined;
@@ -219,9 +275,7 @@ export function loadConfig(): ChannelBotConfig {
 
     const requireGithub = (process.env.REQUIRE_GITHUB || 'true').toLowerCase() === 'true';
 
-    const whaleThresholdSol = Number.parseFloat(
-        process.env.WHALE_THRESHOLD_SOL || '10',
-    );
+    const whaleThresholdSol = positiveNumberEnv('WHALE_THRESHOLD_SOL', 10);
 
     const affiliates = {
         axiom: process.env.AXIOM_REF ?? 'nich',
@@ -232,18 +286,11 @@ export function loadConfig(): ChannelBotConfig {
 
     const alertChatId = (process.env.ALERT_CHAT_ID ?? '').trim() || undefined;
 
-    const adminUserIds = (process.env.ADMIN_USER_IDS ?? '')
-        .split(',')
-        .map((s) => Number.parseInt(s.trim(), 10))
-        .filter((n) => Number.isFinite(n) && n > 0);
+    const adminUserIds = listEnv('ADMIN_USER_IDS', (s) => /^\d+$/.test(s) && Number(s) > 0)
+        .map(Number);
 
-    const webhookUrls = (process.env.WEBHOOK_URLS ?? '')
-        .split(',')
-        .map((s) => s.trim())
-        .filter((s) => {
-            if (!s) return false;
-            try { new URL(s); return true; } catch { return false; }
-        });
+    // Webhooks are POSTed with fetch, which only speaks http(s).
+    const webhookUrls = listEnv('WEBHOOK_URLS', isHttpUrl);
 
     const milestones = (process.env.PERFORMANCE_MILESTONES ?? '2,5,10,25,50,100')
         .split(',')
@@ -252,10 +299,10 @@ export function loadConfig(): ChannelBotConfig {
         .sort((a, b) => a - b);
 
     const performance = {
-        collapsePct: Number.parseFloat(process.env.PERFORMANCE_COLLAPSE_PCT || '80'),
+        collapsePct: positiveNumberEnv('PERFORMANCE_COLLAPSE_PCT', 80, { max: 100 }),
         enabled: (process.env.PERFORMANCE_UPDATES || 'true').toLowerCase() === 'true',
         milestones: milestones.length > 0 ? milestones : [2, 5, 10, 25, 50, 100],
-        windowHours: Number.parseFloat(process.env.PERFORMANCE_WINDOW_HOURS || '24'),
+        windowHours: positiveNumberEnv('PERFORMANCE_WINDOW_HOURS', 24),
     };
 
     return {
