@@ -24,6 +24,7 @@ import type { ClaimFeedContext, CreatorClaimContext } from './formatters.js';
 import { assessImpersonation } from './impersonation.js';
 import { log, setLogLevel } from './logger.js';
 import { startHealthServer, stopHealthServer } from './health.js';
+import { createShutdown } from './shutdown.js';
 import { EventStore } from './event-store.js';
 import { WebhookDispatcher } from './webhooks.js';
 import { registerAdminCommands, isMuted, type RuntimeState } from './admin.js';
@@ -223,7 +224,7 @@ async function main(): Promise<void> {
 
     /** True when the operator paused channel posting via /mute. */
     const postingMuted = () => isMuted(state);
-    setInterval(() => {
+    const pipelineTimer = setInterval(() => {
         log.info('Pipeline: %d total → %d social + %d creator → %d first / %d repeat → %d posted (skip: %d cashback, %d fake, %d unresolved, %d impersonation held)',
             pipeline.total, pipeline.socialClaims, pipeline.creatorClaims, pipeline.firstClaim, pipeline.repeatClaim, pipeline.posted, pipeline.skippedCashback, pipeline.fakeClaim, pipeline.unresolvedClaim, pipeline.impersonationHeld);
     }, 60_000);
@@ -798,21 +799,20 @@ async function main(): Promise<void> {
     }
 
     // ── Graceful shutdown ────────────────────────────────────────────
-    const shutdown = () => {
-        log.info('Shutting down...');
-        watchdog?.stop();
-        clearInterval(outboxTimer);
-        claimMonitor?.stop();
-        eventMonitor.stop();
-        performance.stop();
-        flushClaimState();
-        void bot.stop().catch(() => {});
-        stopHealthServer();
-        process.exit(0);
-    };
+    // Stop intake first, then persist, then close the transports.
+    const shutdown = createShutdown([
+        { name: 'timers', run: () => { watchdog?.stop(); clearInterval(outboxTimer); clearInterval(pipelineTimer); } },
+        { name: 'claim monitor', run: () => claimMonitor?.stop() },
+        { name: 'event monitor', run: () => eventMonitor.stop() },
+        { name: 'performance tracker', run: () => performance.stop() },
+        { name: 'claim ledger', run: () => flushClaimState() },
+        { name: 'telegram polling', run: () => (bot.isRunning() ? bot.stop() : undefined) },
+        { name: 'http api', run: () => stopHealthServer() },
+    ]);
 
-    process.on('SIGINT', shutdown);
-    process.on('SIGTERM', shutdown);
+    // A second signal while the steps run forces the exit (see createShutdown).
+    process.on('SIGINT', () => void shutdown('SIGINT'));
+    process.on('SIGTERM', () => void shutdown('SIGTERM'));
 }
 
 /**
