@@ -235,7 +235,7 @@ export function formatGitHubClaimFeed(ctx: ClaimFeedContext): { imageUrl: string
         if (tokenInfo.complete) {
             L.push('🎓 Status: Graduated (AMM)');
             if (tokenInfo.pumpSwapPool) {
-                L.push(`🏊 Pool: <code>${tokenInfo.pumpSwapPool}</code>`);
+                L.push(`🏊 Pool: <code>${esc(tokenInfo.pumpSwapPool)}</code>`);
             }
         } else if (tokenInfo.curveProgress > 0) {
             const pct = Math.round(tokenInfo.curveProgress);
@@ -268,7 +268,7 @@ export function formatGitHubClaimFeed(ctx: ClaimFeedContext): { imageUrl: string
             const mc = t.usdMarketCap > 0 ? `$${formatCompact(t.usdMarketCap)}` : '?';
             const status = t.complete ? '🎓' : '📈';
             const shortMint = `${t.mint.slice(0, 6)}…`;
-            L.push(`${status} ${esc(t.symbol)} — ${mc} — ${shortMint}`);
+            L.push(`${status} ${esc(t.symbol)} — ${mc} — ${esc(shortMint)}`);
         }
         L.push('');
     }
@@ -336,8 +336,8 @@ export function formatGitHubClaimFeed(ctx: ClaimFeedContext): { imageUrl: string
     L.push(`👨‍💻 <b>Claiming GitHub Identity</b>`);
     if (githubUser) {
         const nameTag = githubUser.name ? ` (${esc(githubUser.name)})` : '';
-        L.push(`<a href="${esc(githubUser.htmlUrl)}">${esc(githubUser.login)}</a>${nameTag}`);
-        L.push(`📦 Repos: <a href="${esc(githubUser.htmlUrl)}?tab=repositories">${githubUser.publicRepos}</a>`);
+        L.push(`${link(githubUser.htmlUrl, esc(githubUser.login))}${nameTag}`);
+        L.push(`📦 Repos: ${link(githubUser.htmlUrl ? `${githubUser.htmlUrl}?tab=repositories` : '', String(githubUser.publicRepos))}`);
         if (githubUser.followers > 0) L.push(`👁 Followers: ${githubUser.followers}`);
         if (githubUser.following > 0) L.push(`👥 Following: ${githubUser.following}`);
         if (githubUser.createdAt) L.push(`📅 Account age: ${timeAgo(new Date(githubUser.createdAt).getTime() / 1000)}`);
@@ -350,7 +350,7 @@ export function formatGitHubClaimFeed(ctx: ClaimFeedContext): { imageUrl: string
         }
         if (githubUser.blog) {
             const blogDisplay = githubUser.blog.replace(/^https?:\/\//, '').slice(0, 40);
-            L.push(`🌐 <a href="${esc(githubUser.blog)}">${esc(blogDisplay)}</a>`);
+            L.push(`🌐 ${link(githubUser.blog, esc(blogDisplay))}`);
         }
         if (githubUser.twitterUsername) {
             const handle = cleanXHandle(githubUser.twitterUsername);
@@ -371,7 +371,7 @@ export function formatGitHubClaimFeed(ctx: ClaimFeedContext): { imageUrl: string
     // not name a repository, so never describe this repository as "claimed".
     if (ctx.repoInfo) {
         L.push(`📂 <b>Repository in Token Metadata</b>`);
-        L.push(`<a href="${esc(ctx.repoInfo.htmlUrl)}">${esc(ctx.repoInfo.fullName)}</a>`);
+        L.push(link(ctx.repoInfo.htmlUrl, esc(ctx.repoInfo.fullName)));
         if (ctx.repoInfo.description) {
             const desc = ctx.repoInfo.description.length > 100 ? ctx.repoInfo.description.slice(0, 97) + '...' : ctx.repoInfo.description;
             L.push(`<i>${esc(desc)}</i>`);
@@ -392,7 +392,7 @@ export function formatGitHubClaimFeed(ctx: ClaimFeedContext): { imageUrl: string
         const repoPath = repoUrl.replace(/^https?:\/\/github\.com\//, '').replace(/\/+$/, '');
         const isRepoUrl = repoPath.includes('/');
         L.push(`📂 <b>${isRepoUrl ? 'Repository in Token Metadata' : 'GitHub Profile in Token Metadata'}</b>`);
-        L.push(`<a href="${esc(repoUrl)}">${esc(repoPath)}</a>`);
+        L.push(link(repoUrl, esc(repoPath)));
         if (!isRepoUrl) L.push(`<i>Profile linked — no specific repo</i>`);
         L.push('');
     }
@@ -401,7 +401,7 @@ export function formatGitHubClaimFeed(ctx: ClaimFeedContext): { imageUrl: string
     if (ctx.creatorProfile) {
         const cp = ctx.creatorProfile;
         L.push(`🧑‍💻 <b>Token Creator</b>`);
-        const creatorLink = `<a href="https://pump.fun/profile/${cp.wallet}">${shortAddr(cp.wallet)}</a>`;
+        const creatorLink = `<a href="https://pump.fun/profile/${esc(cp.wallet)}">${esc(shortAddr(cp.wallet))}</a>`;
         const uname = cp.username ? ` @${esc(cp.username)}` : '';
         L.push(`${creatorLink}${uname}`);
         if (cp.totalLaunches > 0) L.push(`🚀 Launches: ${cp.totalLaunches}`);
@@ -415,7 +415,7 @@ export function formatGitHubClaimFeed(ctx: ClaimFeedContext): { imageUrl: string
             const tickers = coins.map(c => {
                 const g = c.complete ? '⭐' : '';
                 const mcap = c.usdMarketCap > 0 ? ` [${formatCompact(c.usdMarketCap)}]` : '';
-                return `<a href="https://pump.fun/coin/${c.mint}">${esc(c.symbol)}</a>${g}${mcap}`;
+                return `<a href="https://pump.fun/coin/${esc(c.mint)}">${esc(c.symbol)}</a>${g}${mcap}`;
             });
             L.push(`🪙 ${tickers.join(' · ')}`);
         }
@@ -545,7 +545,7 @@ export function formatGitHubClaimFeed(ctx: ClaimFeedContext): { imageUrl: string
             const mc = `$${formatCompact(t.usdMarketCap)}`;
             const age = t.age ? ` ${t.age}` : '';
             const shortMint = t.mint.length > 8 ? `${t.mint.slice(0, 6)}…` : t.mint;
-            L.push(`• <a href="${esc(t.url)}">${esc(t.symbol)}</a> ${mc} — ${shortMint}${age}`);
+            L.push(`• ${link(t.url, esc(t.symbol))} ${mc} — ${esc(shortMint)}${esc(age)}`);
         }
         L.push('');
     }
@@ -563,15 +563,15 @@ export function formatGitHubClaimFeed(ctx: ClaimFeedContext): { imageUrl: string
             if (handle) {
                 L.push(`𝕏 <a href="https://x.com/${esc(handle)}">${esc(handle)}</a>`);
             } else {
-                L.push(`𝕏 <a href="${esc(tokenInfo.twitter)}">Twitter</a>`);
+                L.push(`𝕏 ${link(tokenInfo.twitter, 'Twitter')}`);
             }
         }
         if (tokenInfo.telegram) {
-            L.push(`💬 <a href="${esc(tokenInfo.telegram)}">Telegram</a>`);
+            L.push(`💬 ${link(tokenInfo.telegram, 'Telegram')}`);
         }
         if (tokenInfo.website) {
             const host = tokenInfo.website.replace(/^https?:\/\//, '').replace(/\/+$/, '').slice(0, 30);
-            L.push(`🌐 <a href="${esc(tokenInfo.website)}">${esc(host)}</a>`);
+            L.push(`🌐 ${link(tokenInfo.website, esc(host))}`);
         }
     }
     L.push('');
@@ -668,7 +668,7 @@ export function formatCreatorClaimFeed(ctx: CreatorClaimContext): { imageUrl: st
 
     const claimFmt = amount.toFixed(isStable ? 2 : 4);
     const claimUsd = solUsd(event, amount, solUsdPrice);
-    L.push(`🏦 <b>${claimFmt} ${ticker}</b>${claimUsd}`);
+    L.push(`🏦 <b>${claimFmt} ${esc(ticker)}</b>${claimUsd}`);
     L.push(`  ↳ ${esc(event.claimLabel)}`);
 
     // ━━ CREATOR PROFILE ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -691,7 +691,7 @@ export function formatCreatorClaimFeed(ctx: CreatorClaimContext): { imageUrl: st
             const tickers = coins.map((c) => {
                 const g = c.complete ? '⭐' : '';
                 const mcap = c.usdMarketCap > 0 ? ` [${formatCompact(c.usdMarketCap)}]` : '';
-                return `<a href="https://pump.fun/coin/${c.mint}">${esc(c.symbol)}</a>${g}${mcap}`;
+                return `<a href="https://pump.fun/coin/${esc(c.mint)}">${esc(c.symbol)}</a>${g}${mcap}`;
             });
             L.push(`🪙 ${tickers.join(' · ')}`);
         }
@@ -749,7 +749,7 @@ export function formatLaunchFeed(
             const past = creator.recentCoins
                 .filter((c) => c.mint !== event.mintAddress)
                 .slice(0, 3)
-                .map((c) => `<a href="https://pump.fun/coin/${c.mint}">${esc(c.symbol)}</a>`)
+                .map((c) => `<a href="https://pump.fun/coin/${esc(c.mint)}">${esc(c.symbol)}</a>`)
                 .join(', ');
             lines.push(`     ${creator.totalLaunches} total launches${gradLine}${past ? ` — recent: ${past}` : ''}`);
         } else if (creator.totalLaunches <= 1) {
@@ -768,7 +768,7 @@ export function formatLaunchFeed(
     }
 
     if (event.hasGithub && event.githubUrls.length > 0) {
-        lines.push(`     ${event.githubUrls.slice(0, 2).map((u) => `<a href="${esc(u)}">GitHub</a>`).join(', ')}`);
+        lines.push(`     ${event.githubUrls.slice(0, 2).map((u) => link(u, 'GitHub')).join(', ')}`);
     }
 
     lines.push('');
@@ -904,7 +904,7 @@ export function formatGraduationFeed(
             const graduated = creator.recentCoins.filter(c => c.complete && c.usdMarketCap > 1000);
             if (graduated.length > 0) {
                 const best = graduated.reduce((m, c) => c.usdMarketCap > m.usdMarketCap ? c : m, graduated[0]!);
-                const coinLink = `<a href="https://pump.fun/coin/${best.mint}">$${esc(best.symbol)}</a>`;
+                const coinLink = `<a href="https://pump.fun/coin/${esc(best.mint)}">$${esc(best.symbol)}</a>`;
                 devParts.push(`best ${coinLink} $${formatCompact(best.usdMarketCap)}`);
             }
         }
@@ -925,29 +925,31 @@ export function formatGraduationFeed(
         const isCommunity = rawHandle?.startsWith('i/communities');
         const isRealHandle = rawHandle != null && !rawHandle.includes('/');
         if (isCommunity && token?.twitter) {
-            L.push(`𝕏 <a href="${esc(token.twitter)}">Community</a>`);
+            L.push(`𝕏 ${link(token.twitter, 'Community')}`);
         } else {
             const url    = isRealHandle && token?.twitter ? token.twitter : (xp.url ?? `https://x.com/${xp.username}`);
             const handle = isRealHandle ? rawHandle! : xp.username;
             const follStr = xp.followers > 0 ? ` [${formatFollowerCount(xp.followers)}]` : '';
             const verStr  = xp.verified ? ' ✅' : '';
-            L.push(`𝕏 <a href="${esc(url)}">@${esc(handle)}</a>${follStr}${verStr}`);
+            L.push(`𝕏 ${link(url, `@${esc(handle)}`)}${follStr}${verStr}`);
         }
     } else if (token?.twitter) {
         const rawHandle = token.twitter.replace(/.*twitter\.com\/|.*x\.com\//, '').replace(/\/+$/, '');
         if (rawHandle.startsWith('i/communities')) {
-            L.push(`𝕏 <a href="${esc(token.twitter)}">Community</a>`);
+            L.push(`𝕏 ${link(token.twitter, 'Community')}`);
         } else if (!rawHandle.includes('/')) {
-            L.push(`𝕏 <a href="${esc(token.twitter)}">@${esc(rawHandle)}</a>`);
+            L.push(`𝕏 ${link(token.twitter, `@${esc(rawHandle)}`)}`);
         }
     }
 
     // ── Other socials (website / telegram / github) ──────────────────────────
     if (token) {
         const sp: string[] = [];
-        if (token.website)  sp.push(`<a href="${esc(token.website)}">🌍</a>`);
-        if (token.telegram) sp.push(`<a href="${esc(token.telegram)}">✈️</a>`);
-        if (token.githubUrls?.[0]) sp.push(`<a href="${esc(token.githubUrls[0])}">🐙</a>`);
+        // An icon without a usable link says nothing, so only linkable ones are shown.
+        for (const [url, icon] of [[token.website, '🌍'], [token.telegram, '✈️'], [token.githubUrls?.[0], '🐙']] as const) {
+            const href = safeHref(url);
+            if (href) sp.push(`<a href="${esc(href)}">${icon}</a>`);
+        }
         if (sp.length > 0) L.push(sp.join('  '));
     }
 
@@ -1150,6 +1152,36 @@ export function esc(text: string): string {
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
+}
+
+/**
+ * An http(s) URL that is safe to put in an href, or null.
+ *
+ * Every URL on a card that is not built here comes from someone else: token
+ * metadata, a GitHub profile, a pump.fun or DexScreener response. Telegram
+ * rejects a whole message whose link it cannot accept, so one `javascript:`,
+ * `tg:` or malformed website would lose the card, and a pending card would
+ * fail again on every replay. A bare host such as `example.dev`, which is how
+ * GitHub stores most blog fields, is read as https.
+ */
+export function safeHref(raw: string | null | undefined): string | null {
+    const value = (raw ?? '').trim();
+    if (!value || /\s/.test(value)) return null;
+    const candidate = /^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`;
+    try {
+        const url = new URL(candidate);
+        if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+        if (!url.hostname.includes('.')) return null;
+        return candidate;
+    } catch {
+        return null;
+    }
+}
+
+/** `html` linked to `url` when the URL is safe, otherwise `html` alone. `html` must already be escaped. */
+function link(url: string | null | undefined, html: string): string {
+    const href = safeHref(url);
+    return href ? `<a href="${esc(href)}">${html}</a>` : html;
 }
 
 function formatTime(unixSeconds: number): string {

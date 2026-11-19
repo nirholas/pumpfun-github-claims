@@ -15,6 +15,7 @@ import {
     formatFeeDistributionFeed,
     shortAddr,
     esc,
+    safeHref,
 } from '../formatters.js';
 import {
     makeClaimFeedContext,
@@ -508,5 +509,93 @@ describe('esc', () => {
 
         expect(escaped).not.toContain('<script>');
         expect(escaped).toContain('&lt;script&gt;');
+    });
+});
+
+describe('safeHref', () => {
+    it('keeps http(s) URLs exactly as given', () => {
+        expect(safeHref('https://github.com/dev')).toBe('https://github.com/dev');
+        expect(safeHref('http://example.com/a?b=1')).toBe('http://example.com/a?b=1');
+    });
+
+    it('reads a bare host, as GitHub stores most blog fields, as https', () => {
+        expect(safeHref('  example.dev/blog ')).toBe('https://example.dev/blog');
+    });
+
+    it.each([
+        'javascript:alert(1)',
+        'tg://resolve?domain=scam',
+        'data:text/html,hi',
+        'ftp://files.example.com',
+        'localhost',
+        'not a url',
+        '',
+        null,
+        undefined,
+    ])('refuses %s', (value) => {
+        expect(safeHref(value)).toBeNull();
+    });
+});
+
+describe('untrusted links and identifiers on cards', () => {
+    const hostile = {
+        website: 'javascript:alert(1)',
+        telegram: 'tg://resolve?domain=scam',
+        twitter: 'data:text/html,x',
+    };
+
+    it('renders an unusable token link as plain text instead of losing the card', () => {
+        const base = makeClaimFeedContext();
+        const { caption } = formatGitHubClaimFeed({
+            ...base,
+            tokenInfo: { ...base.tokenInfo!, ...hostile },
+            githubUser: makeGitHubUser({ blog: 'vbscript:msgbox', htmlUrl: 'https://github.com/testdev' }),
+        });
+        expect(caption).not.toMatch(/href="(javascript|tg|data|vbscript):/);
+        expect(caption).toContain('Telegram');
+        expect(caption).toContain('<a href="https://github.com/testdev">');
+    });
+
+    it('links a schemeless GitHub blog field over https', () => {
+        const { caption } = formatGitHubClaimFeed(makeClaimFeedContext({
+            githubUser: makeGitHubUser({ blog: 'testdev.dev' }),
+        }));
+        expect(caption).toContain('<a href="https://testdev.dev">testdev.dev</a>');
+    });
+
+    it('escapes identifiers that arrive from the pump.fun API', () => {
+        const base = makeClaimFeedContext();
+        const { caption } = formatGitHubClaimFeed({
+            ...base,
+            tokenInfo: { ...base.tokenInfo!, complete: true, pumpSwapPool: '<b>pool</b>' },
+            creatorProfile: {
+                ...base.creatorProfile!,
+                wallet: 'Wallet"onclick="x',
+                recentCoins: [{ mint: 'Mint"><i>', name: 'n', symbol: 'S', complete: false, usdMarketCap: 0 }],
+            },
+        });
+        expect(caption).toContain('<code>&lt;b&gt;pool&lt;/b&gt;</code>');
+        expect(caption).not.toContain('Wallet"onclick');
+        expect(caption).not.toContain('Mint"><i>');
+    });
+
+    it('omits graduation social icons whose links are unusable', () => {
+        const { caption } = formatGraduationFeed(makeGraduationEvent(), {
+            ...makeClaimFeedContext().tokenInfo!,
+            ...hostile,
+            githubUrls: ['https://github.com/dev/repo'],
+        }, null, 150);
+        expect(caption).not.toContain('🌍');
+        expect(caption).not.toContain('✈️');
+        expect(caption).toContain('<a href="https://github.com/dev/repo">🐙</a>');
+    });
+
+    it('escapes an on-chain quote ticker on the creator claim card', () => {
+        const { caption } = formatCreatorClaimFeed({
+            event: makeFeeClaimEvent({ quoteTicker: '<i>X</i>', amountQuote: 1, quoteResolved: true }),
+            solUsdPrice: 0,
+            creator: null,
+        });
+        expect(caption).toContain('&lt;i&gt;X&lt;/i&gt;');
     });
 });
