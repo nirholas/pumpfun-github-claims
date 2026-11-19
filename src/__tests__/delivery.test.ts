@@ -315,6 +315,12 @@ describe('fitTelegramMessage', () => {
         expect(fitted.match(/<a /g)?.length).toBe(fitted.match(/<\/a>/g)?.length);
     });
 
+    it('never cuts inside an element that spans lines', () => {
+        const html = ['head', '<i>bio line one', 'bio line two</i>', 'tail '.repeat(10)].join('\n');
+        const fitted = fitTelegramMessage(html, 30);
+        expect(fitted).toBe('head\n…');
+    });
+
     it('cannot cut a single over-long line and leaves it as is', () => {
         const line = 'z'.repeat(50);
         expect(fitTelegramMessage(line, 10)).toBe(line);

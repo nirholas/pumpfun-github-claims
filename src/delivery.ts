@@ -32,17 +32,25 @@ export function telegramTextLength(html: string): number {
 /** Telegram's limit on a text message, counted the same way. */
 export const TELEGRAM_MESSAGE_LIMIT = 4096;
 
+/** True when every opening tag in `html` has its closing tag. */
+function tagsBalanced(html: string): boolean {
+    const opens = html.match(/<(?!\/)[a-z]+[\s>]/gi)?.length ?? 0;
+    const closes = html.match(/<\/[a-z]+>/gi)?.length ?? 0;
+    return opens === closes;
+}
+
 /**
  * Trim a card to Telegram's message limit by dropping whole lines from the
  * end. Telegram rejects an over-long message outright, which would lose the
- * card; every card line is a self-contained HTML fragment, so cutting between
- * lines never leaves a tag open.
+ * card. The cut is made only where every tag is closed: a bio or token name
+ * containing a newline can spread one element over two lines.
  */
 export function fitTelegramMessage(html: string, limit = TELEGRAM_MESSAGE_LIMIT): string {
     if (telegramTextLength(html) <= limit) return html;
     const lines = html.split('\n');
     const marker = '…';
-    while (lines.length > 1 && telegramTextLength(lines.join('\n')) + 1 + marker.length > limit) {
+    const fits = () => telegramTextLength(lines.join('\n')) + 1 + marker.length <= limit;
+    while (lines.length > 1 && (!fits() || !tagsBalanced(lines.join('\n')))) {
         lines.pop();
     }
     const kept = lines.join('\n');
