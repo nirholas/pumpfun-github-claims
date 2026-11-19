@@ -32,6 +32,7 @@ import {
     verifyChannelAccess,
     DeliveryFailedError,
     isReportedDelivery,
+    isRejectedDelivery,
     TELEGRAM_CAPTION_LIMIT,
     telegramTextLength,
     withTelegramRetry,
@@ -48,6 +49,9 @@ import { assertPostAllowed, ChannelPolicyError, type PostKind } from './channel-
 import { PerformanceTracker } from './performance-tracker.js';
 import { buildTokenKeyboard, buildTxKeyboard, type InlineKeyboard } from './keyboards.js';
 import type { FeeClaimEvent, GraduationEvent, TokenLaunchEvent, TradeAlertEvent, FeeDistributionEvent } from './types.js';
+
+/** How often cards still in the delivery outbox are retried. */
+const OUTBOX_REPLAY_INTERVAL_MS = 60_000;
 
 interface PostOptions {
     /**
@@ -168,15 +172,48 @@ async function main(): Promise<void> {
         }
     }
 
-    // ── Pipeline Counters ─────────────────────────────────────────────
+    // ── Delivery outbox ───────────────────────────────────────────────
+    /** Send one outbox post. Only call through outbox.attempt or outbox.replay. */
     async function deliverPending(post: PendingChannelPost): Promise<number> {
-        outbox.noteAttempt(post.id);
         const keyboard = post.mint
             ? buildTxKeyboard(post.mint, post.txSignature, config.affiliates)
             : undefined;
         return post.imageUrl
             ? postPhotoToChannel(post.imageUrl, post.caption, { kind: post.kind, keyboard })
             : postToChannel(post.caption, { kind: post.kind, keyboard });
+    }
+
+    /** Ledger updates once Telegram has accepted a GitHub claim card; the outbox acknowledges it after. */
+    function recordDelivered(post: PendingChannelPost): void {
+        if (post.githubUserId && post.mint) {
+            if (getGithubClaimCount(post.githubUserId, post.mint) === 0) {
+                incrementGithubClaimCount(post.githubUserId, post.mint);
+            }
+            markGithubUserClaimed(post.githubUserId, post.mint);
+            flushClaimState();
+        }
+        pipeline.posted++;
+    }
+
+    /**
+     * Retry everything still pending. Runs at boot and then periodically, so a
+     * card that failed to send is retried within minutes rather than only
+     * after the next restart. A card Telegram rejects for its content is
+     * dropped instead of blocking the cards queued behind it.
+     */
+    async function replayOutbox(): Promise<void> {
+        if (outbox.size === 0 || postingMuted()) return;
+        const result = await outbox.replay({
+            send: deliverPending,
+            onDelivered: (post) => {
+                recordDelivered(post);
+                log.info('Delivery outbox replayed %s', post.id);
+            },
+            isRejected: isRejectedDelivery,
+        });
+        if (result.delivered || result.dropped) {
+            log.info('Delivery outbox: %d replayed, %d dropped, %d pending', result.delivered, result.dropped, outbox.size);
+        }
     }
 
     const pipeline = { total: 0, socialClaims: 0, creatorClaims: 0, firstClaim: 0, unresolvedClaim: 0, impersonationHeld: 0, posted: 0, skippedCashback: 0, repeatClaim: 0, fakeClaim: 0, policyRejected: 0 };
@@ -397,12 +434,12 @@ async function main(): Promise<void> {
                 githubUserId: event.githubUserId,
             });
             try {
-                const messageId = await deliverPending(pending);
-                incrementGithubClaimCount(event.githubUserId, mint);
-                markGithubUserClaimed(event.githubUserId, mint);
-                flushClaimState();
+                const messageId = await outbox.attempt(pending, deliverPending);
+                // Null: an outbox replay is already sending this card and
+                // will record it.
+                if (messageId === null) return;
+                recordDelivered(pending);
                 outbox.acknowledge(pending.id);
-                pipeline.posted++;
                 store.markPosted(stored.seq);
                 if (mint && tokenInfo) {
                     performance.track({
@@ -418,7 +455,7 @@ async function main(): Promise<void> {
                     event.githubUserId, githubUser?.login ?? '?', config.channelId);
             } catch (postErr) {
                 if (!isReportedDelivery(postErr)) {
-                    log.error('Failed to post claim by %s — will retry on next claim event: %s',
+                    log.error('Failed to post claim by %s; the outbox will retry it: %s',
                         event.githubUserId, postErr);
                 }
             }
@@ -682,24 +719,7 @@ async function main(): Promise<void> {
     const access = await verifyChannelAccess(bot.api, config.channelId, bot.botInfo.id);
     if (access.ok) {
         log.info('Channel access verified: @%s can post to %s', bot.botInfo.username, config.channelId);
-        for (const pending of outbox.pending()) {
-            try {
-                await deliverPending(pending);
-                if (pending.githubUserId && pending.mint) {
-                    if (getGithubClaimCount(pending.githubUserId, pending.mint) === 0) {
-                        incrementGithubClaimCount(pending.githubUserId, pending.mint);
-                    }
-                    markGithubUserClaimed(pending.githubUserId, pending.mint);
-                    flushClaimState();
-                }
-                outbox.acknowledge(pending.id);
-                pipeline.posted++;
-                log.info('Delivery outbox replayed %s', pending.id);
-            } catch (err) {
-                log.error('Delivery outbox replay failed for %s: %s', pending.id, err);
-                break;
-            }
-        }
+        await replayOutbox();
     } else {
         delivery.lastFault = access.fault;
         delivery.lastFix = access.fix;
@@ -707,6 +727,9 @@ async function main(): Promise<void> {
         log.error('FIX: %s', access.fix);
         log.error('Monitoring continues and events stay available on the HTTP API and webhooks.');
     }
+    const outboxTimer = setInterval(() => {
+        replayOutbox().catch((err: unknown) => log.error('Delivery outbox replay error: %s', err));
+    }, OUTBOX_REPLAY_INTERVAL_MS);
     if (config.adminUserIds.length > 0) {
         // Long polling only exists to receive admin DMs; without admins the
         // bot stays send-only and never pulls updates.
@@ -778,6 +801,7 @@ async function main(): Promise<void> {
     const shutdown = () => {
         log.info('Shutting down...');
         watchdog?.stop();
+        clearInterval(outboxTimer);
         claimMonitor?.stop();
         eventMonitor.stop();
         performance.stop();

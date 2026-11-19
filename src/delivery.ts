@@ -78,7 +78,20 @@ export type DeliveryFault =
     | 'blocked'
     | 'rate_limited'
     | 'transient'
+    /** Telegram refused this message's content; the channel itself is fine. */
+    | 'rejected'
     | 'unknown';
+
+/** Bad Request descriptions that are about one message, not the channel. */
+const MESSAGE_REJECTIONS = [
+    "can't parse entities",
+    'message is too long',
+    'message text is empty',
+    'caption is too long',
+    'wrong http url',
+    'wrong file identifier',
+    'button_url_invalid',
+];
 
 export interface DeliveryVerdict {
     fault: DeliveryFault;
@@ -108,7 +121,8 @@ export function classifyDeliveryError(err: unknown, channelId: string): Delivery
             fix: `CHANNEL_ID=${channelId} does not resolve. Check the @username or use the numeric -100… chat ID.`,
         };
     }
-    if (description.includes('not enough rights') || description.includes('need administrator')) {
+    if (description.includes('not enough rights') || description.includes('need administrator')
+        || description.includes('have no rights')) {
         return {
             fault: 'no_permission',
             retryable: false,
@@ -117,6 +131,9 @@ export function classifyDeliveryError(err: unknown, channelId: string): Delivery
     }
     if (description.includes('blocked') || description.includes('bot was blocked')) {
         return { fault: 'blocked', retryable: false, fix: `The bot is blocked in ${channelId}. Unblock it to resume posting.` };
+    }
+    if (MESSAGE_REJECTIONS.some((needle) => description.includes(needle))) {
+        return { fault: 'rejected', retryable: false, fix: '' };
     }
     if (description.includes('too many requests') || description.includes('429')) {
         return { fault: 'rate_limited', retryable: true, fix: '' };
@@ -147,6 +164,11 @@ export class DeliveryFailedError extends Error {
 /** True when this error was already classified and logged by the reporter. */
 export function isReportedDelivery(err: unknown): boolean {
     return err instanceof DeliveryFailedError;
+}
+
+/** True when Telegram refused a post for its own content, so resending it cannot succeed. */
+export function isRejectedDelivery(err: unknown): boolean {
+    return err instanceof DeliveryFailedError && err.verdict.fault === 'rejected';
 }
 
 export interface ChannelAccess {
@@ -210,7 +232,7 @@ export async function verifyChannelAccess(api: Api, channelId: string, botId: nu
             }
         }
         // A transient probe failure is not proof of a broken channel.
-        if (verdict.retryable) {
+        if (verdict.retryable || verdict.fault === 'rejected') {
             log.warn('Channel preflight inconclusive (%s) — continuing', verdict.fault);
             return { ok: true };
         }
@@ -239,7 +261,10 @@ export class DeliveryReporter {
     report(err: unknown): DeliveryVerdict {
         const verdict = classifyDeliveryError(err, this.channelId);
         this.failures++;
-        if (!verdict.retryable) {
+        // One unsendable message says nothing about the channel, so it must
+        // not mark delivery blocked (which degrades /health and pages the
+        // watchdog).
+        if (!verdict.retryable && verdict.fault !== 'rejected') {
             this.lastFault = verdict.fault;
             this.lastFix = verdict.fix;
         }

@@ -11,6 +11,7 @@ import {
     verifyChannelAccess,
     DeliveryFailedError,
     isReportedDelivery,
+    isRejectedDelivery,
     TELEGRAM_CAPTION_LIMIT,
     telegramRetryDelayMs,
     telegramTextLength,
@@ -65,6 +66,34 @@ describe('classifyDeliveryError', () => {
     it('reads a plain Error message as well as a Telegram description', () => {
         expect(classifyDeliveryError(new Error('Forbidden: bot is not a member of the channel chat'), CHANNEL).fault)
             .toBe('not_a_member');
+    });
+});
+
+describe('message-level rejections', () => {
+    it.each([
+        "Bad Request: can't parse entities: Unsupported start tag \"x\" at byte offset 10",
+        'Bad Request: message is too long',
+        'Bad Request: wrong HTTP URL specified',
+        'Bad Request: BUTTON_URL_INVALID',
+    ])('classifies "%s" as a rejected message, not a channel fault', (description) => {
+        expect(classifyDeliveryError({ description }, CHANNEL)).toMatchObject({ fault: 'rejected', retryable: false });
+    });
+
+    it('still treats missing post rights as a channel fault', () => {
+        expect(classifyDeliveryError({ description: 'Bad Request: have no rights to send a message' }, CHANNEL).fault)
+            .toBe('no_permission');
+    });
+
+    it('does not mark the channel blocked over one rejected message', () => {
+        const reporter = new DeliveryReporter(CHANNEL);
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const verdict = reporter.report({ description: "Bad Request: can't parse entities" });
+            expect(isRejectedDelivery(new DeliveryFailedError(verdict, null))).toBe(true);
+        } finally {
+            errSpy.mockRestore();
+        }
+        expect(reporter.healthy).toBe(true);
     });
 });
 
