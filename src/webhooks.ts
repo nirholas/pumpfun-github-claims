@@ -18,6 +18,7 @@
 import { createHmac } from 'node:crypto';
 
 import { log } from './logger.js';
+import { maskRpcUrl } from './rpc-fallback.js';
 import type { StoredEvent } from './event-store.js';
 
 const DELIVERY_TIMEOUT_MS = 10_000;
@@ -65,7 +66,10 @@ export class WebhookDispatcher {
     }
 
     private async deliver(url: string, body: string, headers: Record<string, string>): Promise<void> {
-        for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        let attempts = 0;
+        let lastFailure = 'no response';
+        while (attempts < MAX_ATTEMPTS) {
+            attempts++;
             try {
                 const res = await fetch(url, {
                     method: 'POST',
@@ -77,17 +81,20 @@ export class WebhookDispatcher {
                     this.stats.delivered++;
                     return;
                 }
+                lastFailure = `HTTP ${res.status}`;
                 // 4xx will not improve on retry; 5xx might
                 if (res.status < 500) break;
-            } catch {
+            } catch (err) {
                 // network error / timeout — retry below
+                lastFailure = err instanceof Error ? err.name : 'network error';
             }
-            if (attempt < MAX_ATTEMPTS) {
-                await new Promise((r) => setTimeout(r, attempt * 1000));
+            if (attempts < MAX_ATTEMPTS) {
+                await new Promise((r) => setTimeout(r, attempts * 1000));
             }
         }
         this.stats.failed++;
-        log.warn('Webhook delivery failed after %d attempts: %s', MAX_ATTEMPTS, url);
+        // Hostname only: subscriber URLs often carry a token in the path or query.
+        log.warn('Webhook delivery to %s failed after %d attempt(s): %s', maskRpcUrl(url), attempts, lastFailure);
     }
 }
 

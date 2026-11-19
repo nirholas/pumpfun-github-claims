@@ -4,7 +4,7 @@
  */
 
 import { createServer, type Server } from 'node:http';
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 
 import { EventStore } from '../event-store.js';
 import { WebhookDispatcher, signBody } from '../webhooks.js';
@@ -129,6 +129,25 @@ describe('WebhookDispatcher', () => {
 
         expect(hits).toBe(1);
         expect(dispatcher.stats.failed).toBe(1);
+    });
+
+    it('logs a failed endpoint by hostname, never its token', async () => {
+        const port = await listen((_req, res) => {
+            res.writeHead(403);
+            res.end();
+        });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const dispatcher = new WebhookDispatcher({ urls: [`http://127.0.0.1:${port}/hooks/sk_live_secret?token=abc123`] });
+            const store = new EventStore();
+            await dispatcher.dispatch(store.record({ kind: 'launch', summary: 'x', posted: false, data: {} }));
+            const logged = warn.mock.calls.map((c) => String(c[0])).join('\n');
+            expect(logged).toContain('127.0.0.1 failed after 1 attempt(s): HTTP 403');
+            expect(logged).not.toContain('sk_live_secret');
+            expect(logged).not.toContain('abc123');
+        } finally {
+            warn.mockRestore();
+        }
     });
 
     it('is a no-op with no URLs configured', async () => {
