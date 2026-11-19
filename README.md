@@ -87,7 +87,7 @@ npm ci
 npm run check
 ```
 
-`check` runs typechecking, tests and a build. No wallet, Telegram credentials or
+`check` runs typechecking, lint, tests and a build. No wallet, Telegram credentials or
 live channel access is required for these checks.
 
 To operate a configured instance:

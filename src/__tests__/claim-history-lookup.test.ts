@@ -74,7 +74,7 @@ const HISTORY: Record<string, string[]> = {
 async function run(tx: ParsedTransactionWithMeta): Promise<{ events: FeeClaimEvent[]; historyReads: number }> {
     const config = { solanaRpcUrls: ['http://127.0.0.1:8899'], solanaWsUrls: [], feed: {} } as unknown as ChannelBotConfig;
     const events: FeeClaimEvent[] = [];
-    const monitor = new ClaimMonitor(config, (event) => events.push(event));
+    const monitor = new ClaimMonitor(config, (event) => { events.push(event); });
     let historyReads = 0;
     const internals = monitor as unknown as {
         rpc: { withFallback: (fn: (conn: unknown) => Promise<unknown>) => Promise<unknown> };

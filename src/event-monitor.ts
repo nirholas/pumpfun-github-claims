@@ -55,6 +55,13 @@ import {
 // Constants
 // ============================================================================
 
+/** A feed handler. It may be async; a rejection it lets escape is logged. */
+export type EventHandler<T> = (event: T) => void | Promise<void>;
+
+function emit<T>(handler: EventHandler<T>, event: T, label: string): void {
+    Promise.resolve(handler(event)).catch((err: unknown) => log.error('%s handler failed: %s', label, err));
+}
+
 const DEFAULT_TOKEN_TOTAL_SUPPLY = 1_000_000_000_000_000;
 const WS_HEARTBEAT_INTERVAL_MS = 60_000;
 const WS_HEARTBEAT_TIMEOUT_MS = 90_000;
@@ -73,10 +80,10 @@ export class EventMonitor {
     private config: ChannelBotConfig;
     private programPubkey: PublicKey;
 
-    private onLaunch: (event: TokenLaunchEvent) => void;
-    private onGraduation: (event: GraduationEvent) => void;
-    private onWhale: (event: TradeAlertEvent) => void;
-    private onFeeDistribution: (event: FeeDistributionEvent) => void;
+    private onLaunch: EventHandler<TokenLaunchEvent>;
+    private onGraduation: EventHandler<GraduationEvent>;
+    private onWhale: EventHandler<TradeAlertEvent>;
+    private onFeeDistribution: EventHandler<FeeDistributionEvent>;
 
     private pollTimer?: ReturnType<typeof setInterval>;
     private wsSubscriptionId?: number;
@@ -106,10 +113,10 @@ export class EventMonitor {
 
     constructor(
         config: ChannelBotConfig,
-        onLaunch: (event: TokenLaunchEvent) => void,
-        onGraduation: (event: GraduationEvent) => void,
-        onWhale: (event: TradeAlertEvent) => void,
-        onFeeDistribution: (event: FeeDistributionEvent) => void,
+        onLaunch: EventHandler<TokenLaunchEvent>,
+        onGraduation: EventHandler<GraduationEvent>,
+        onWhale: EventHandler<TradeAlertEvent>,
+        onFeeDistribution: EventHandler<FeeDistributionEvent>,
     ) {
         this.config = config;
         this.onLaunch = onLaunch;
@@ -190,7 +197,7 @@ export class EventMonitor {
 
         this.wsSubscriptionId = this.wsConnection.onLogs(
             this.programPubkey,
-            async (logInfo: Logs) => {
+            (logInfo: Logs) => {
                 this.lastWsEventTime = Date.now();
                 this.wsStallCount = 0;
                 // WS delivered a live event — if we had fallen back to polling,
@@ -204,8 +211,7 @@ export class EventMonitor {
                         this.wsRetryTimer = undefined;
                     }
                 }
-                try { await this.handleLogEvent(logInfo); }
-                catch (err) { log.error('Event log error:', err); }
+                this.handleLogEvent(logInfo).catch((err: unknown) => log.error('Event log error: %s', err));
             },
             'confirmed',
         );
@@ -304,7 +310,7 @@ export class EventMonitor {
         // separate PostCompleteBuyEvent after its TradeEvent and CompleteEvent.
         try {
             for (const alert of tradeAlertsFromPayloads(payloads, signature, this.config.whaleThresholdSol)) {
-                this.onWhale(alert);
+                emit(this.onWhale, alert, 'Whale');
             }
         } catch (err) {
             log.debug('Trade decode error in %s: %s', signature.slice(0, 8), err);
@@ -346,10 +352,10 @@ export class EventMonitor {
             }
 
             if (!this.stopped && this.pollingActive) {
-                this.pollTimer = setTimeout(poll, this.config.pollIntervalSeconds * 1000);
+                this.pollTimer = setTimeout(() => void poll(), this.config.pollIntervalSeconds * 1000);
             }
         };
-        poll();
+        void poll();
     }
 
     private async fetchAndProcessLogs(signature: string): Promise<void> {
@@ -377,7 +383,7 @@ export class EventMonitor {
         const create = decodeCreateEvent(bytes);
         if (!create) return;
         const githubUrls = extractGithubUrls(create.name + ' ' + create.symbol + ' ' + create.uri);
-        this.onLaunch({
+        emit(this.onLaunch, {
             txSignature: signature,
             slot: 0,
             timestamp: create.timestamp,
@@ -391,14 +397,14 @@ export class EventMonitor {
             githubUrls,
             mayhemMode: create.isMayhemMode ?? false,
             cashbackEnabled: create.isCashbackEnabled ?? false,
-        });
+        }, 'Launch');
     }
 
     private decodeGraduation(bytes: Buffer, signature: string, blockTime?: number | null): void {
         const fallbackTime = blockTime ?? Math.floor(Date.now() / 1000);
         const migration = decodeMigrationEvent(bytes);
         if (migration) {
-            this.onGraduation({
+            emit(this.onGraduation, {
                 txSignature: signature,
                 slot: 0,
                 timestamp: migration.timestamp || fallbackTime,
@@ -410,12 +416,12 @@ export class EventMonitor {
                 mintAmount: Number(migration.mintAmount),
                 poolMigrationFee: Number(migration.poolMigrationFee) / LAMPORTS_PER_SOL,
                 poolAddress: migration.pool,
-            });
+            }, 'Graduation');
             return;
         }
         const complete = decodeCompleteEvent(bytes);
         if (!complete) return;
-        this.onGraduation({
+        emit(this.onGraduation, {
             txSignature: signature,
             slot: 0,
             timestamp: complete.timestamp ?? fallbackTime,
@@ -423,13 +429,13 @@ export class EventMonitor {
             user: complete.user,
             bondingCurve: complete.bondingCurve,
             isMigration: false,
-        });
+        }, 'Graduation');
     }
 
     private decodeFeeDistribution(bytes: Buffer, signature: string): void {
         const ev = decodeDistributeCreatorFeesEvent(bytes);
         if (!ev) return;
-        this.onFeeDistribution({
+        emit(this.onFeeDistribution, {
             txSignature: signature,
             slot: 0,
             timestamp: ev.timestamp || Math.floor(Date.now() / 1000),
@@ -438,7 +444,7 @@ export class EventMonitor {
             admin: ev.admin,
             distributedSol: isSolQuote(ev.quoteMint) ? Number(ev.distributed) / LAMPORTS_PER_SOL : 0,
             shareholders: ev.shareholders,
-        });
+        }, 'Fee distribution');
     }
 
     private trimCache(): void {

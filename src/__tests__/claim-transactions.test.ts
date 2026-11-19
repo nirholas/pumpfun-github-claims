@@ -89,7 +89,7 @@ async function claimsOf(tx: ParsedTransactionWithMeta): Promise<FeeClaimEvent[]>
         feed: { creatorClaims: true, feeDistributions: true },
     } as unknown as ChannelBotConfig;
     const events: FeeClaimEvent[] = [];
-    const monitor = new ClaimMonitor(config, (event) => events.push(event));
+    const monitor = new ClaimMonitor(config, (event) => { events.push(event); });
     const internals = monitor as unknown as {
         rpc: { withFallback: (fn: (conn: unknown) => Promise<unknown>) => Promise<unknown> };
         processTransaction: (signature: string) => Promise<void>;
@@ -158,5 +158,34 @@ describe('claim transactions after the October 2026 upgrade', () => {
         expect(events[0]!.amountSol).toBe(0);
         expect(events[0]!.quoteTicker).toBe('USDC');
         expect(events[0]!.amountQuote).toBe(9);
+    });
+});
+
+describe('claim handler failures', () => {
+    it('logs a rejected handler instead of leaving the rejection unhandled', async () => {
+        const { log } = await import('../logger.js');
+        const config = {
+            solanaRpcUrls: ['http://127.0.0.1:8899'],
+            solanaWsUrls: [],
+            feed: { creatorClaims: true, feeDistributions: true },
+        } as unknown as ChannelBotConfig;
+        const monitor = new ClaimMonitor(config, async () => { throw new Error('handler exploded'); });
+        const internals = monitor as unknown as {
+            rpc: { withFallback: (fn: (conn: unknown) => Promise<unknown>) => Promise<unknown> };
+            processTransaction: (signature: string) => Promise<void>;
+        };
+        internals.rpc = {
+            withFallback: (fn) => fn({
+                getParsedTransaction: async () => transaction([
+                    { programId: PUMP_PROGRAM_ID, disc: DISC.collectCreatorFee, log: 'CollectCreatorFee',
+                        events: [collectCreatorFeeEvent(CREATOR, LAMPORTS)] },
+                ]),
+            }),
+        };
+        await internals.processTransaction('sig');
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(vi.mocked(log.error)).toHaveBeenCalledWith(
+            'Claim handler failed for %s: %s', 'sig', expect.objectContaining({ message: 'handler exploded' }),
+        );
     });
 });

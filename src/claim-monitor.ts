@@ -10,6 +10,7 @@ import {
     LAMPORTS_PER_SOL,
     PublicKey,
     type Logs,
+    type ParsedTransactionWithMeta,
     type SignaturesForAddressOptions,
 } from '@solana/web3.js';
 import bs58 from 'bs58';
@@ -288,7 +289,7 @@ class RpcQueue {
     enqueue(signature: string): boolean {
         if (this.queue.length >= MAX_QUEUE_SIZE) return false;
         this.queue.push(signature);
-        this.drain();
+        void this.drain();
         return true;
     }
 
@@ -316,7 +317,7 @@ class RpcQueue {
             this.inFlight++;
             this.processFn(sig)
                 .catch((err) => { log.debug('RPC queue item failed: %s', err); })
-                .finally(() => { this.inFlight--; this.drain(); });
+                .finally(() => { this.inFlight--; void this.drain(); });
         }
         this.processing = false;
     }
@@ -357,7 +358,7 @@ export class ClaimMonitor {
     private rpc: RpcFallback;
     private wsConnection?: Connection;
     private config: ChannelBotConfig;
-    private onClaim: (event: FeeClaimEvent) => void;
+    private onClaim: (event: FeeClaimEvent) => void | Promise<void>;
     private pollTimer?: ReturnType<typeof setInterval>;
     private wsSubscriptionIds: number[] = [];
     private lastSignatures = new Map<string, string | undefined>();
@@ -387,7 +388,7 @@ export class ClaimMonitor {
     private backstopPolls = 0;
     private backstopQueued = 0;
 
-    constructor(config: ChannelBotConfig, onClaim: (event: FeeClaimEvent) => void) {
+    constructor(config: ChannelBotConfig, onClaim: (event: FeeClaimEvent) => void | Promise<void>) {
         this.config = config;
         this.onClaim = onClaim;
         this.rpc = new RpcFallback(config.solanaRpcUrls, {
@@ -545,7 +546,7 @@ export class ClaimMonitor {
             for (const pubkey of this.programPubkeys) {
                 const subId = conn.onLogs(
                     pubkey,
-                    async (logInfo: Logs) => {
+                    (logInfo: Logs) => {
                         this.lastWsEventTime = Date.now();
                         this.wsEventsReceived++;
                         if (!settled) {
@@ -553,8 +554,7 @@ export class ClaimMonitor {
                             clearTimeout(liveness);
                             resolve();
                         }
-                        try { await this.handleLogEvent(logInfo); }
-                        catch (err) { log.error('Log event error:', err); }
+                        this.handleLogEvent(logInfo).catch((err: unknown) => log.error('Log event error: %s', err));
                     },
                     'confirmed',
                 );
@@ -675,10 +675,10 @@ export class ClaimMonitor {
                     8,
                 );
                 const delay = this.config.pollIntervalSeconds * backoff * 1000;
-                this.pollTimer = setTimeout(poll, delay);
+                this.pollTimer = setTimeout(() => void poll(), delay);
             }
         };
-        poll();
+        void poll();
     }
 
     private async pollAllPrograms(): Promise<void> {
@@ -812,7 +812,10 @@ export class ClaimMonitor {
                         this.claimsDetected++;
                         const typeCount = (this.claimsByType.get(attributedEvent.claimType) ?? 0) + 1;
                         this.claimsByType.set(attributedEvent.claimType, typeCount);
-                        this.onClaim(attributedEvent);
+                        // The handler runs on its own; a rejection it lets
+                        // escape is logged rather than left unhandled.
+                        Promise.resolve(this.onClaim(attributedEvent))
+                            .catch((err: unknown) => log.error('Claim handler failed for %s: %s', signature.slice(0, 8), err));
                     }
                 }
             }
@@ -832,7 +835,7 @@ export class ClaimMonitor {
         signature: string,
         slot: number,
         timestamp: number,
-        tx: import('@solana/web3.js').ParsedTransactionWithMeta,
+        tx: ParsedTransactionWithMeta,
         planned: PlannedClaim,
     ): FeeClaimEvent | null {
         const { def, instruction: ix, facts } = planned;

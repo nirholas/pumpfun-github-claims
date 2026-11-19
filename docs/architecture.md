@@ -61,7 +61,8 @@ missed first claims on other coins.
 
 ## Verification
 
-Run `npm run typecheck`, `npm test` and `npm run build` at the repository root for
+Run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build` (or
+`npm run check`, which runs all four) at the repository root for
 local validation. The product contract lists the per-coin, history, replay and
 delivery scenarios. Read [upstream decoder policy](https://github.com/nirholas/pump-fun-sdk/blob/main/DECODERS.md) before
 changing binary event parsing; the standalone extraction records its source

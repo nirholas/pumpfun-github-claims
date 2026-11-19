@@ -11,12 +11,13 @@
     "start": "node dist/index.js",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
     "probe:endpoints": "node scripts/probe-endpoints.mjs --env .env",
     "doctor": "node scripts/doctor.mjs --env .env",
     "audit:claims": "node scripts/audit-first-claims.mjs --env .env",
-    "check": "npm run typecheck && npm test && npm run build"
+    "check": "npm run typecheck && npm run lint && npm test && npm run build"
   },
   "dependencies": {
     "@solana/web3.js": "^3.1.1",
@@ -25,9 +26,12 @@
     "grammy": "^1.35.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^22.13.0",
+    "eslint": "^10.15.0",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",
+    "typescript-eslint": "^8.73.0",
     "vitest": "^5.0.5"
   },
   "private": true,

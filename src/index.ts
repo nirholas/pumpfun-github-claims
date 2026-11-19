@@ -169,6 +169,7 @@ async function main(): Promise<void> {
         } catch (err) {
             // A photo can fail for reasons the text path survives (bad image
             // URL, size limits), so always try text before giving up.
+            log.debug('Photo post failed, sending text instead: %s', err);
             return await postToChannel(caption, opts);
         }
     }
@@ -845,7 +846,7 @@ process.on('uncaughtException', (err) => {
     setTimeout(() => process.exit(1), 100).unref();
 });
 
-main().catch((err) => {
-    console.error('Fatal error:', err);
+main().catch((err: unknown) => {
+    log.error('Fatal error: %s', err instanceof Error ? err.stack ?? err.message : String(err));
     process.exit(1);
 });

@@ -30,7 +30,6 @@ import {
 	PUBLIC_CANDIDATES,
 	readEnvFile,
 	endpointsFromEnv,
-	redact,
 	toWs,
 	probe,
 } from './probe-endpoints.mjs';
