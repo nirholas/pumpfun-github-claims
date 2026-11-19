@@ -12,7 +12,7 @@
  * abandon every open call.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { log } from './logger.js';
@@ -40,6 +40,29 @@ export interface TrackedPost {
     baselineDevPct?: number;
     /** True once a dev sell-off has been announced */
     devDumpAnnounced?: boolean;
+}
+
+/** A persisted call with every field the sweep reads, or null. */
+function parseTrackedPost(item: unknown): TrackedPost | null {
+    if (!item || typeof item !== 'object') return null;
+    const p = item as Record<string, unknown>;
+    const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+    if (typeof p.mint !== 'string' || !p.mint || !num(p.messageId) || typeof p.symbol !== 'string') return null;
+    if (!num(p.baselineMcapUsd) || !num(p.postedAt) || !num(p.peakMcapUsd) || typeof p.closed !== 'boolean') return null;
+    if (!Array.isArray(p.announced) || !p.announced.every(num)) return null;
+    return {
+        mint: p.mint,
+        messageId: p.messageId,
+        symbol: p.symbol,
+        baselineMcapUsd: p.baselineMcapUsd,
+        postedAt: p.postedAt,
+        announced: p.announced,
+        peakMcapUsd: p.peakMcapUsd,
+        closed: p.closed,
+        ...(typeof p.devWallet === 'string' ? { devWallet: p.devWallet } : {}),
+        ...(num(p.baselineDevPct) ? { baselineDevPct: p.baselineDevPct } : {}),
+        ...(typeof p.devDumpAnnounced === 'boolean' ? { devDumpAnnounced: p.devDumpAnnounced } : {}),
+    };
 }
 
 export interface PerformanceTrackerOptions {
@@ -305,7 +328,11 @@ export class PerformanceTracker {
             const statePath = this.opts.statePath;
             if (!statePath) return;
             mkdirSync(dirname(statePath), { recursive: true });
-            writeFileSync(statePath, JSON.stringify([...this.posts.values()]), 'utf8');
+            // Write then rename, as the claim ledger does: a crash mid-write
+            // must not leave a truncated file that drops every open call.
+            const temporary = `${statePath}.${process.pid}.tmp`;
+            writeFileSync(temporary, JSON.stringify([...this.posts.values()]), { encoding: 'utf8', mode: 0o600 });
+            renameSync(temporary, statePath);
         } catch (err) {
             log.warn('Performance tracker save failed: %s', err);
         }
@@ -315,9 +342,11 @@ export class PerformanceTracker {
         try {
             const statePath = this.opts.statePath;
             if (!statePath || !existsSync(statePath)) return;
-            const raw = JSON.parse(readFileSync(statePath, 'utf8')) as TrackedPost[];
-            for (const p of raw) {
-                if (p?.mint && p.messageId) this.posts.set(p.mint, p);
+            const raw: unknown = JSON.parse(readFileSync(statePath, 'utf8'));
+            if (!Array.isArray(raw)) return;
+            for (const item of raw) {
+                const p = parseTrackedPost(item);
+                if (p) this.posts.set(p.mint, p);
             }
             if (this.posts.size > 0) log.info('Performance tracker: resumed %d open call(s)', this.posts.size);
         } catch (err) {

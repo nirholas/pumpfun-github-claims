@@ -786,7 +786,7 @@ async function main(): Promise<void> {
                 failures: delivery.failures,
             }),
             wsEventsReceived: () =>
-                Number((claimMonitor?.getMetrics().wsEventsReceived as number | undefined) ?? 0),
+                claimMonitor?.getMetrics().wsEventsReceived ?? 0,
         })
         : undefined;
     if (watchdog) {

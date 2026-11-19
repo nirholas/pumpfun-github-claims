@@ -337,6 +337,22 @@ function formatUptime(ms: number): string {
 // Monitor
 // ============================================================================
 
+/** Counters served on /health and read by the watchdog. */
+export interface ClaimMonitorMetrics {
+    claimsDetected: number;
+    backstopPolls: number;
+    backstopQueued: number;
+    pendingSignatures: number;
+    processedSignatures: number;
+    mode: 'websocket' | 'polling';
+    rpcEndpoints: number;
+    activeRpc: string;
+    wsEndpoints: number;
+    activeWs: string | null;
+    wsEventsReceived: number;
+    uptimeMs: number;
+}
+
 export class ClaimMonitor {
     private rpc: RpcFallback;
     private wsConnection?: Connection;
@@ -457,7 +473,7 @@ export class ClaimMonitor {
         log.info('Claim monitor stopped');
     }
 
-    getMetrics(): Record<string, unknown> {
+    getMetrics(): ClaimMonitorMetrics {
         return {
             claimsDetected: this.claimsDetected,
             backstopPolls: this.backstopPolls,

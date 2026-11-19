@@ -3,6 +3,9 @@
  * detection, one-shot announcements, and window expiry.
  */
 
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
 
 import {
@@ -261,5 +264,42 @@ describe('dev position monitoring', () => {
         tracker.track({ mint: MINT, messageId: 33, symbol: 'A', mcapUsd: 10_000 });
         await tracker.sweep();
         expect(fetchDevPct).not.toHaveBeenCalled();
+    });
+});
+
+describe('state persistence', () => {
+    function statePath(): string {
+        return join(mkdtempSync(join(tmpdir(), 'claims-perf-')), 'performance-tracker.json');
+    }
+
+    it('resumes open calls written by a previous run', () => {
+        const path = statePath();
+        const first = new PerformanceTracker({ statePath: path, postUpdate: async () => {} });
+        first.track({ mint: MINT, messageId: 7, symbol: 'A', mcapUsd: 10_000, devPct: 4 });
+        first.stop();
+        expect(existsSync(`${path}.${process.pid}.tmp`)).toBe(false);
+
+        const resumed = new PerformanceTracker({ statePath: path, postUpdate: async () => {} });
+        expect(resumed.openCalls()).toEqual([expect.objectContaining({ mint: MINT, messageId: 7, baselineDevPct: 4 })]);
+    });
+
+    it('loads only well-formed calls from the state file', () => {
+        const path = statePath();
+        const good = post({ mint: 'GoodMint' });
+        writeFileSync(path, JSON.stringify([
+            good,
+            { ...good, mint: 'NoAnnounced', announced: 'x' },
+            { ...good, mint: 'BadMessage', messageId: '7' },
+            { ...good, mint: '' },
+            null,
+        ]));
+        const tracker = new PerformanceTracker({ statePath: path, postUpdate: async () => {} });
+        expect(tracker.openCalls().map((p) => p.mint)).toEqual(['GoodMint']);
+    });
+
+    it('ignores a state file that is not a list', () => {
+        const path = statePath();
+        writeFileSync(path, JSON.stringify({ mint: MINT }));
+        expect(new PerformanceTracker({ statePath: path, postUpdate: async () => {} }).activeCount).toBe(0);
     });
 });
