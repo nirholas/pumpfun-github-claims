@@ -9,7 +9,6 @@ import {
     getInfluencerTier,
     formatFollowerCount,
     influencerLabel,
-    type InfluencerTier,
 } from '../x-client.js';
 
 // ── getInfluencerTier ────────────────────────────────────────────────────────

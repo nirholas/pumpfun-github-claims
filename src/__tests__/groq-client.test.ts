@@ -8,7 +8,7 @@
  * - max length enforcement
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { generateClaimSummary, type ClaimSummaryInput } from '../groq-client.js';
 import { makeClaimSummaryInput } from './fixtures.js';
 

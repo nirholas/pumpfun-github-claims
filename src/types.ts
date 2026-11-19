@@ -12,16 +12,10 @@
 export const PUMP_PROGRAM_ID = '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P';
 export const PUMP_AMM_PROGRAM_ID = 'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA';
 export const PUMP_FEE_PROGRAM_ID = 'pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ';
-export const MONITORED_PROGRAM_IDS = [PUMP_PROGRAM_ID, PUMP_AMM_PROGRAM_ID, PUMP_FEE_PROGRAM_ID] as const;
 
-export const PUMPFUN_FEE_ACCOUNT = 'CebN5WGQ4jvEPvsVU4EoHEpgzq1VV7AbCJ5GEFDM97zC';
-export const PUMPFUN_MIGRATION_AUTHORITY = '39azUYFWPz3VHgKCf3VChUwbpURdCHRxjWVowf5jUJjg';
 export const WSOL_MINT = 'So11111111111111111111111111111111111111112';
 export const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 
-// Decimals + display ticker for known quote mints. Used by claim-monitor to
-// convert event `amount_claimed` (u64 in base units of the quote mint) into a
-// human amount, and by the formatter to render the right ticker label.
 /** V2 claim events write the all-zero key as the quote mint of a SOL claim. */
 export const SOL_NATIVE_QUOTE = '11111111111111111111111111111111';
 
@@ -31,6 +25,9 @@ export interface QuoteAssetInfo {
     isStable: boolean;
 }
 
+// Decimals and display ticker for known quote mints. claim-monitor converts an
+// event's amount (u64 in base units of the quote mint) with them, and the
+// formatter renders the ticker.
 // Assets verified on-chain on 2026-09-12 as quote currencies of real GitHub
 // claims (7 days of verifier history). A mint missing here is resolved from the
 // chain by quote-asset.ts before a card is built; it is never assumed to be SOL,
@@ -44,26 +41,6 @@ export const QUOTE_MINT_INFO: Record<string, QuoteAssetInfo> = {
     XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN: { ticker: 'GOOGLx', decimals: 8, isStable: false },
     Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh: { ticker: 'NVDAx', decimals: 8, isStable: false },
 };
-
-// ============================================================================
-// Token Creation Instruction Discriminators (sha256("global:<ix>")[0..8])
-// ============================================================================
-
-export const CREATE_V2_DISCRIMINATOR = 'd6904cec5f8b31b4';
-export const CREATE_DISCRIMINATOR = '181ec828051c0777';
-
-// ============================================================================
-// Event Discriminators (sha256("event:<Name>")[0..8])
-// ============================================================================
-
-/** CreateEvent: emitted by both create and create_v2. */
-export const CREATE_EVENT_DISCRIMINATOR = '1b72a94ddeeb6376';
-export const COMPLETE_EVENT_DISCRIMINATOR = '5f72619cd42e9808';
-export const COMPLETE_AMM_MIGRATION_DISCRIMINATOR = 'bde95db95c94ea94';
-export const TRADE_EVENT_DISCRIMINATOR = 'bddb7fd34ee661ee';
-/** PostCompleteBuyEvent: the pool part of a buy that completed the curve (synthetic migration). */
-export const POST_COMPLETE_BUY_EVENT_DISCRIMINATOR = '6fb06d8b316cd5fb';
-export const DISTRIBUTE_CREATOR_FEES_EVENT_DISCRIMINATOR = 'a537817004b3ca28';
 
 // ============================================================================
 // Claim Instruction Discriminators

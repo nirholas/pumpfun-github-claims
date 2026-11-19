@@ -140,15 +140,6 @@ export function classifyClaimAttribution(ctx: ClaimFeedContext): ClaimAttributio
 }
 
 /**
- * GitHub Social Fee Claim card — rich Telegram HTML card with every
- * data point on its own line, grouped into clear sections.
- *
- * Layout follows: Badge → CA → Token Info → Claim Stats → Claimed By →
- * Transaction → Linked Dev → Repo Claimed → Token Market →
- * Holder Intel → Trust Signals → Chart → Socials → Separator → Trade Links
- */
-
-/**
  * A SOL dollar price, applied to SOL amounts only: never to a stablecoin, a
  * tokenized stock, or an asset whose decimals are still unknown.
  */
@@ -177,6 +168,13 @@ export function claimAmountLines(event: FeeClaimEvent, solUsdPrice: number, life
     return lines;
 }
 
+/**
+ * GitHub social fee claim card: Telegram HTML with every data point on its
+ * own line, grouped into sections. Evidence badge, CA, token, claim stats,
+ * claimed coins, recipient, transaction, GitHub identity, metadata repository,
+ * token creator, market, holders, signals, same-name tokens, socials, trade
+ * links and a TLDR.
+ */
 export function formatGitHubClaimFeed(ctx: ClaimFeedContext): { imageUrl: string | null; caption: string } {
     const { event, solUsdPrice, githubUser, xProfile, tokenInfo: rawTokenInfo } = ctx;
     const L: string[] = [];
@@ -479,8 +477,6 @@ export function formatGitHubClaimFeed(ctx: ClaimFeedContext): { imageUrl: string
         L.push('');
     }
 
-
-
     // ━━ TRUST SIGNALS ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     {
         const signals: string[] = [];
@@ -638,7 +634,6 @@ export function formatGitHubClaimFeed(ctx: ClaimFeedContext): { imageUrl: string
     return { imageUrl, caption: L.join('\n') };
 }
 
-
 // ============================================================================
 // Creator Fee Claim Card
 // ============================================================================
@@ -707,7 +702,6 @@ export function formatCreatorClaimFeed(ctx: CreatorClaimContext): { imageUrl: st
     const imageUrl = creator?.profileImage || null;
     return { imageUrl, caption: L.join('\n') };
 }
-
 
 // ============================================================================
 // Token Launch
@@ -1192,14 +1186,6 @@ function formatTime(unixSeconds: number): string {
         .slice(0, 19) + ' UTC';
 }
 
-
-
-function formatDateTime(unixSeconds: number): string {
-    const d = new Date(unixSeconds * 1000);
-    const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()];
-    return `${d.getUTCDate()} ${mon} ${d.getUTCFullYear()} ${String(d.getUTCHours()).padStart(2,'0')}:${String(d.getUTCMinutes()).padStart(2,'0')} UTC`;
-}
-
 function timeAgo(unixSeconds: number): string {
     const now = Math.floor(Date.now() / 1000);
     const diff = now - unixSeconds;
@@ -1242,14 +1228,6 @@ function formatPriceUsd(price: number): string {
     return price.toFixed(8);
 }
 
-function formatDuration(seconds: number): string {
-    if (seconds < 60) return `${seconds}s`;
-    if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
-    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
-    return `${Math.floor(seconds / 86400)}d ${Math.floor((seconds % 86400) / 3600)}h`;
-}
-
-/** Extract @handle from a Twitter/X URL. */
 /**
  * Extract a clean X/Twitter handle from a URL or raw username string.
  * Handles full URLs, tweet status links, and bare usernames.

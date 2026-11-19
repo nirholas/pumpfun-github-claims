@@ -38,6 +38,7 @@ import {
     programDataPayloads,
     type BuyerTrade,
 } from './pump-events.js';
+import { extractGithubUrls } from './pump-client.js';
 import { RpcFallback } from './rpc-fallback.js';
 import type {
     FeeDistributionEvent,
@@ -54,7 +55,6 @@ import {
 // Constants
 // ============================================================================
 
-const MAX_WS_ERRORS = 5;
 const DEFAULT_TOKEN_TOTAL_SUPPLY = 1_000_000_000_000_000;
 const WS_HEARTBEAT_INTERVAL_MS = 60_000;
 const WS_HEARTBEAT_TIMEOUT_MS = 90_000;
@@ -83,7 +83,6 @@ export class EventMonitor {
     private lastSignature: string | undefined;
     private processedSignatures = new Set<string>();
     private readonly MAX_PROCESSED_CACHE = 10_000;
-    private wsErrorCount = 0;
     private stopped = false;
     private isRunning = false;
     private lastWsEventTime = 0;
@@ -377,7 +376,7 @@ export class EventMonitor {
     private decodeLaunch(bytes: Buffer, signature: string): void {
         const create = decodeCreateEvent(bytes);
         if (!create) return;
-        const githubUrls = extractGithubUrlsFromString(create.name + ' ' + create.symbol + ' ' + create.uri);
+        const githubUrls = extractGithubUrls(create.name + ' ' + create.symbol + ' ' + create.uri);
         this.onLaunch({
             txSignature: signature,
             slot: 0,
@@ -522,17 +521,4 @@ function toTradeAlert(buyer: BuyerTrade, signature: string): TradeAlertEvent {
         alert.postCompleteTokenAmount = Number(postComplete.baseOut);
     }
     return alert;
-}
-
-// ============================================================================
-// Helpers
-// ============================================================================
-
-const GITHUB_RE = /https?:\/\/github\.com\/[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)?/gi;
-
-function extractGithubUrlsFromString(text: string): string[] {
-    if (!text) return [];
-    const matches = text.match(GITHUB_RE);
-    if (!matches) return [];
-    return [...new Set(matches)];
 }

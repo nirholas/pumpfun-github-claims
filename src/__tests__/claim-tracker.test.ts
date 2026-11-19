@@ -4,7 +4,7 @@
  * Tests the in-memory tracking logic without requiring disk I/O.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import {
     recordClaim,
     getClaimRecord,
@@ -16,7 +16,6 @@ import {
     incrementGithubClaimCount,
     getGithubClaimCount,
     getTrackedCount,
-    type ClaimRecord,
 } from '../claim-tracker.js';
 
 // Note: Each test uses unique keys to avoid cross-test state pollution

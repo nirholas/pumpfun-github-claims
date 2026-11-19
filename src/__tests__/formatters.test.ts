@@ -335,6 +335,7 @@ describe('formatGraduationFeed', () => {
         const event = makeGraduationEvent();
         const { imageUrl, caption } = formatGraduationFeed(event, null, null, 150);
 
+        expect(imageUrl).toBeNull();
         expect(typeof caption).toBe('string');
         expect(caption.length).toBeGreaterThan(0);
     });

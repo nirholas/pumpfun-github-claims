@@ -178,10 +178,6 @@ export interface ChannelAccess {
 }
 
 /**
- * Verify at boot that the bot can actually post to its channel.
- * Never throws: a preflight that cannot run must not stop the feed.
- */
-/**
  * Telegram answers getChatMember with "member list is inaccessible" when the
  * caller is not an administrator of the chat. The string matches none of the
  * classifier's branches, so on its own it lands in the retryable `unknown`
@@ -203,6 +199,10 @@ async function chatTypeOf(api: Api, channelId: string): Promise<string | undefin
     }
 }
 
+/**
+ * Verify at boot that the bot can actually post to its channel.
+ * Never throws: a preflight that cannot run must not stop the feed.
+ */
 export async function verifyChannelAccess(api: Api, channelId: string, botId: number): Promise<ChannelAccess> {
     try {
         const member = await api.getChatMember(channelId, botId);

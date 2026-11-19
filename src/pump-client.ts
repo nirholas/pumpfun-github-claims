@@ -10,7 +10,6 @@ import { log } from './logger.js';
 const PUMPFUN_API = 'https://frontend-api-v3.pump.fun';
 const LAMPORTS_PER_SOL = 1_000_000_000;
 const TOKEN_DECIMALS = 6;
-const ONE_TOKEN = 10 ** TOKEN_DECIMALS;
 const WSOL_MINT = 'So11111111111111111111111111111111111111112';
 const NATIVE_SOL_QUOTE = '11111111111111111111111111111111';
 
@@ -59,10 +58,6 @@ export interface TokenInfo {
     twitter?: string;
     telegram?: string;
     githubUrls: string[];
-}
-
-export interface TokenHolderInfo {
-    totalHolders: number;
 }
 
 export interface TokenTradeInfo {
@@ -390,26 +385,6 @@ export async function fetchCreatorProfile(wallet: string): Promise<CreatorProfil
 }
 
 // ============================================================================
-// Helpers
-// ============================================================================
-
-export function formatSol(lamports: number): string {
-    const val = lamports / LAMPORTS_PER_SOL;
-    if (val >= 1000) return val.toFixed(0);
-    if (val >= 1) return val.toFixed(4);
-    if (val >= 0.001) return val.toFixed(6);
-    return val.toFixed(9);
-}
-
-export function formatTokenAmount(raw: number): string {
-    const val = raw / ONE_TOKEN;
-    if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(2)}M`;
-    if (val >= 1_000) return `${(val / 1_000).toFixed(2)}K`;
-    if (val >= 1) return val.toFixed(2);
-    return val.toFixed(6);
-}
-
-// ============================================================================
 // GitHub URL Extraction
 // ============================================================================
 
@@ -422,39 +397,6 @@ export function extractGithubUrls(text: string): string[] {
     if (!matches) return [];
     // Deduplicate
     return [...new Set(matches)];
-}
-
-// ============================================================================
-// Token Holder Count
-// ============================================================================
-
-/** Fetch approximate holder count for a token. */
-export async function fetchTokenHolders(mint: string): Promise<TokenHolderInfo> {
-    const result: TokenHolderInfo = { totalHolders: 0 };
-    try {
-        // PumpFun API doesn't directly expose holder count, but we can use
-        // the getTokenLargestAccounts RPC as a proxy — limit 20 response
-        // tells us there are at least 20 holders. For a better count,
-        // use the getProgramAccounts approach or a third-party indexer.
-        // For now, use the PumpFun trades API to estimate from unique traders.
-        const resp = await fetch(
-            `${PUMPFUN_API}/coins/${encodeURIComponent(mint)}/holders?limit=1&offset=0`,
-            { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8_000) },
-        );
-        if (resp.ok) {
-            // The response may include a total field or be an array
-            const data = await resp.json();
-            if (typeof data === 'object' && data !== null && 'total' in data) {
-                result.totalHolders = Number((data as Record<string, unknown>).total ?? 0);
-            } else if (Array.isArray(data)) {
-                // Fallback: if no total, just note we got some
-                result.totalHolders = data.length;
-            }
-        }
-    } catch (err) {
-        log.debug('Holder count fetch failed for %s: %s', mint.slice(0, 8), err);
-    }
-    return result;
 }
 
 // ============================================================================

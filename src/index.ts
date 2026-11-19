@@ -472,8 +472,7 @@ async function main(): Promise<void> {
             pipeline.creatorClaims++;
 
             const mint = event.tokenMint?.trim() || '';
-            const [tokenInfo, solUsdPrice, creator] = await Promise.all([
-                mint ? fetchTokenInfo(mint) : Promise.resolve(null),
+            const [solUsdPrice, creator] = await Promise.all([
                 fetchSolUsdPrice(),
                 fetchCreatorProfile(event.claimerWallet),
             ]);
@@ -844,10 +843,6 @@ process.on('uncaughtException', (err) => {
     process.exitCode = 1;
     setTimeout(() => process.exit(1), 100).unref();
 });
-
-export function rejectionCount(): number {
-    return survivedRejections;
-}
 
 main().catch((err) => {
     console.error('Fatal error:', err);

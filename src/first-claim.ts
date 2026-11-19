@@ -15,25 +15,12 @@
  * classified at all.
  */
 
+import { isSolQuote } from './pump-events.js';
+
+export { isSolQuote };
+
 /** Slack for rounding between an event's amount and its lifetime fields. */
 const LIFETIME_TOLERANCE = 1.01;
-
-/** Concurrent pump.fun lookups when resolving the coins linked to one PDA. */
-export const LINKED_TOKEN_CONCURRENCY = 6;
-
-/** Budget for resolving a PDA's linked coins; the best coin found by then is used. */
-export const LINKED_TOKEN_DEADLINE_MS = 20_000;
-
-/** Quote mints that mean SOL. V2 events write the all-zero key; wrapped SOL is accepted too. */
-const SOL_QUOTE_MINTS = new Set([
-    '11111111111111111111111111111111',
-    'So11111111111111111111111111111111111111112',
-]);
-
-/** True when a claim's quote currency is SOL. A missing mint is a pre-V2 event, which was SOL-only. */
-export function isSolQuote(quoteMint: string | undefined): boolean {
-    return quoteMint == null || SOL_QUOTE_MINTS.has(quoteMint);
-}
 
 /**
  * `candidate` means the chain does not rule the claim out. The local tracker
