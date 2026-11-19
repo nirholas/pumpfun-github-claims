@@ -167,10 +167,22 @@ export function flushClaimState(): void {
     }
 }
 
-/** Save first-claim sets to disk (debounced). */
+/**
+ * Save first-claim sets to disk (debounced). flushClaimState throws so that a
+ * caller about to acknowledge a delivery can stop; inside a timer nobody can
+ * catch that, and the throw became an uncaughtException that restarted the
+ * process. The failure is already logged, and the next change or the next
+ * synchronous flush tries again.
+ */
 function scheduleSave(): void {
     if (saveTimer) return;
-    saveTimer = setTimeout(flushClaimState, SAVE_DEBOUNCE_MS);
+    saveTimer = setTimeout(() => {
+        try {
+            flushClaimState();
+        } catch {
+            // Logged by flushClaimState.
+        }
+    }, SAVE_DEBOUNCE_MS);
 }
 
 // ── Public API ───────────────────────────────────────────────────────────────
