@@ -8,7 +8,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 
 import { EventStore } from '../event-store.js';
 import { WebhookDispatcher, signBody } from '../webhooks.js';
-import { isMuted, type RuntimeState } from '../admin.js';
+import { formatOpenCalls, isMuted, type RuntimeState } from '../admin.js';
 
 // ── Event Store ────────────────────────────────────────────────────────────
 
@@ -152,6 +152,29 @@ describe('isMuted', () => {
 
     it('is true while muteUntil is in the future', () => {
         expect(isMuted({ ...base, muteUntil: Date.now() + 60_000 })).toBe(true);
+    });
+});
+
+describe('formatOpenCalls', () => {
+    const call = {
+        mint: 'M', messageId: 1, baselineMcapUsd: 1, peakMcapUsd: 1, closed: false,
+    };
+
+    it('escapes creator-chosen symbols in the HTML reply', () => {
+        const now = Date.now();
+        const text = formatOpenCalls([
+            { ...call, symbol: '<b>X</b>', postedAt: now - 5 * 60_000, announced: [2] },
+        ], now);
+        expect(text).toContain('$&lt;b&gt;X&lt;/b&gt; — 5m ago [2x hit]');
+    });
+
+    it('lists at most 20 calls and counts the rest', () => {
+        const now = Date.now();
+        const open = Array.from({ length: 23 }, (_, i) => ({ ...call, symbol: `S${i}`, postedAt: now, announced: [] }));
+        const text = formatOpenCalls(open, now);
+        expect(text).toContain('<b>Open calls (23)</b>');
+        expect(text).toContain('+3 more');
+        expect(text).not.toContain('$S20');
     });
 });
 

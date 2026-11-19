@@ -19,8 +19,9 @@ import type { Bot, Context } from 'grammy';
 
 import type { ChannelBotConfig } from './config.js';
 import type { EventStore } from './event-store.js';
-import type { PerformanceTracker } from './performance-tracker.js';
+import type { PerformanceTracker, TrackedPost } from './performance-tracker.js';
 import type { WebhookDispatcher } from './webhooks.js';
+import { esc, formatTicker } from './formatters.js';
 import { log } from './logger.js';
 
 export interface RuntimeState {
@@ -58,6 +59,20 @@ function formatUptime(ms: number): string {
     if (d > 0) return `${d}d ${h}h ${m}m`;
     if (h > 0) return `${h}h ${m}m`;
     return `${m}m ${s % 60}s`;
+}
+
+/**
+ * The /calls reply. Symbols are chosen by whoever launched the coin, so they
+ * are escaped: a `<` in one made Telegram reject the HTML reply outright.
+ */
+export function formatOpenCalls(open: readonly TrackedPost[], now = Date.now()): string {
+    const lines = open.slice(0, 20).map((p) => {
+        const ageMin = Math.floor((now - p.postedAt) / 60_000);
+        const hit = p.announced.length > 0 ? ` [${Math.max(...p.announced)}x hit]` : '';
+        return `${esc(formatTicker(p.symbol))} — ${ageMin}m ago${hit}`;
+    });
+    const more = open.length > 20 ? `\n<i>... +${open.length - 20} more</i>` : '';
+    return `<b>Open calls (${open.length})</b>\n${lines.join('\n')}${more}`;
 }
 
 export function registerAdminCommands(bot: Bot, ctx: AdminContext): void {
@@ -205,13 +220,7 @@ export function registerAdminCommands(bot: Bot, ctx: AdminContext): void {
             await c.reply('No open calls being tracked right now.');
             return;
         }
-        const lines = open.slice(0, 20).map((p) => {
-            const ageMin = Math.floor((Date.now() - p.postedAt) / 60_000);
-            const hit = p.announced.length > 0 ? ` [${Math.max(...p.announced)}x hit]` : '';
-            return `$${p.symbol} — ${ageMin}m ago${hit}`;
-        });
-        const more = open.length > 20 ? `\n<i>... +${open.length - 20} more</i>` : '';
-        await c.reply(`<b>Open calls (${open.length})</b>\n${lines.join('\n')}${more}`, { parse_mode: 'HTML' });
+        await c.reply(formatOpenCalls(open), { parse_mode: 'HTML' });
     });
 
     bot.command('help', async (c: Context) => {

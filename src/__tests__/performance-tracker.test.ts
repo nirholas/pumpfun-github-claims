@@ -65,6 +65,18 @@ describe('update formatting', () => {
         expect(text).toContain('25m');
     });
 
+    it('escapes a creator-chosen symbol, since follow-ups are sent as HTML', () => {
+        const now = Date.now();
+        const symbol = '<a href="https://phish.example">CLAIM</a>';
+        for (const text of [
+            formatMilestoneUpdate(post({ symbol }), 2, 20_000, now),
+            formatCollapseUpdate(post({ symbol }), 1_000, now),
+        ]) {
+            expect(text).not.toContain('<a href');
+            expect(text).toContain('&lt;a href=&quot;https://phish.example&quot;&gt;');
+        }
+    });
+
     it('reports a collapse with the drawdown and prior peak', () => {
         const now = Date.now();
         const text = formatCollapseUpdate(
