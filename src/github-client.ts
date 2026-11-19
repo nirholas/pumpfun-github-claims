@@ -6,6 +6,7 @@
  */
 
 import { log } from './logger.js';
+import { TtlCache } from './ttl-cache.js';
 
 const GITHUB_API = 'https://api.github.com';
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN ?? '';
@@ -77,34 +78,9 @@ export interface GitHubUserInfo {
 // Cache
 // ============================================================================
 
-interface CacheEntry<T> {
-    data: T;
-    expiresAt: number;
-}
-
 const REPO_CACHE_TTL = 600_000; // 10 minutes
-const repoCache = new Map<string, CacheEntry<GitHubRepoInfo | null>>();
-const userCache = new Map<string, CacheEntry<GitHubUserInfo | null>>();
-
-function getCached<T>(cache: Map<string, CacheEntry<T>>, key: string): T | undefined {
-    const entry = cache.get(key);
-    if (!entry) return undefined;
-    if (Date.now() > entry.expiresAt) {
-        cache.delete(key);
-        return undefined;
-    }
-    return entry.data;
-}
-
-function setCache<T>(cache: Map<string, CacheEntry<T>>, key: string, data: T, ttl: number): void {
-    cache.set(key, { data, expiresAt: Date.now() + ttl });
-    if (cache.size > 200) {
-        const now = Date.now();
-        for (const [k, v] of cache) {
-            if (now > v.expiresAt) cache.delete(k);
-        }
-    }
-}
+const repoCache = new TtlCache<GitHubRepoInfo | null>(200);
+const userCache = new TtlCache<GitHubUserInfo | null>(200);
 
 // ============================================================================
 // URL Parsing
@@ -144,7 +120,7 @@ function authHeaders(): Record<string, string> {
 /** Fetch GitHub repo metadata. Returns null if repo not found or API fails. */
 export async function fetchGitHubRepo(owner: string, repo: string): Promise<GitHubRepoInfo | null> {
     const key = `${owner}/${repo}`.toLowerCase();
-    const cached = getCached(repoCache, key);
+    const cached = repoCache.get(key);
     if (cached !== undefined) return cached;
 
     try {
@@ -155,12 +131,12 @@ export async function fetchGitHubRepo(owner: string, repo: string): Promise<GitH
 
         if (!resp.ok) {
             if (resp.status === 404) {
-                setCache(repoCache, key, null, REPO_CACHE_TTL);
+                repoCache.set(key, null, REPO_CACHE_TTL);
                 return null;
             }
             if (resp.status === 403 || resp.status === 429) {
                 log.warn('GitHub API rate limited (%d) for %s/%s', resp.status, owner, repo);
-                setCache(repoCache, key, null, 30_000); // short cooldown to avoid hammering
+                repoCache.set(key, null, 30_000); // short cooldown to avoid hammering
                 return null;
             }
             log.warn('GitHub API %d for %s/%s', resp.status, owner, repo);
@@ -189,7 +165,7 @@ export async function fetchGitHubRepo(owner: string, repo: string): Promise<GitH
             commitCount: null,
         };
 
-        setCache(repoCache, key, info, REPO_CACHE_TTL);
+        repoCache.set(key, info, REPO_CACHE_TTL);
         return info;
     } catch (err) {
         log.error('GitHub fetch failed for %s/%s: %s', owner, repo, err);
@@ -230,7 +206,7 @@ export async function fetchGitHubUserFromUrls(githubUrls: string[]): Promise<Git
  * on success, under the login too). `label` names the user in logs.
  */
 async function fetchUser(url: string, cacheKey: string, label: string): Promise<GitHubUserInfo | null> {
-    const cached = getCached(userCache, cacheKey);
+    const cached = userCache.get(cacheKey);
     if (cached !== undefined) return cached;
 
     try {
@@ -241,12 +217,12 @@ async function fetchUser(url: string, cacheKey: string, label: string): Promise<
 
         if (!resp.ok) {
             if (resp.status === 404) {
-                setCache(userCache, cacheKey, null, REPO_CACHE_TTL);
+                userCache.set(cacheKey, null, REPO_CACHE_TTL);
                 return null;
             }
             if (resp.status === 403 || resp.status === 429) {
                 log.warn('GitHub API rate limited (%d) for user %s', resp.status, label);
-                setCache(userCache, cacheKey, null, 30_000); // short cooldown to avoid hammering
+                userCache.set(cacheKey, null, 30_000); // short cooldown to avoid hammering
                 return null;
             }
             log.warn('GitHub API %d for user %s', resp.status, label);
@@ -258,8 +234,8 @@ async function fetchUser(url: string, cacheKey: string, label: string): Promise<
         const info = parseUserResponse(raw as Record<string, unknown>);
         if (!info.login) return null;
 
-        setCache(userCache, cacheKey, info, REPO_CACHE_TTL);
-        setCache(userCache, info.login.toLowerCase(), info, REPO_CACHE_TTL);
+        userCache.set(cacheKey, info, REPO_CACHE_TTL);
+        userCache.set(info.login.toLowerCase(), info, REPO_CACHE_TTL);
         return info;
     } catch (err) {
         log.error('GitHub user fetch failed for %s: %s', label, err);
