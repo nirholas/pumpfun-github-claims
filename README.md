@@ -34,7 +34,7 @@ The claim and that ongoing choice are separate facts.
 | **Creator-Wallet GitHub Fee Claim** | Recipient wallet also created the token; repository ownership is not established. |
 | **Identity Mismatch** | Claiming username differs from the metadata repository owner; a lookalike is possible. |
 | **Unverified** | The withdrawal is real, but the GitHub-to-coin relationship is not proven. |
-| **Unresolved** | The withdrawal lacks same-transaction coin-distribution evidence and is not published as a trading alert. |
+| **Unresolved** | Neither the transaction nor the fee account's distributions since its previous claim attribute the withdrawal to one coin; it is not published as a trading alert. |
 
 “First” means the GitHub fee account's first-ever withdrawal, proven by the lifetime totals in the on-chain claim event.
 Claims that look like impersonation are held, not posted: a GitHub account
@@ -46,18 +46,20 @@ match alone never vouches for a new account.
 Trade buttons are limited to verified relationships. Every card is a research
 lead, not an endorsement.
 
-## One alert per developer and coin
+## One alert per GitHub fee account
 
 | Claim | Notify? |
 | --- | --- |
-| Developer first claims coin A | Yes |
-| Developer claims A again | No |
-| Same developer first claims coin B | Yes, with previous claimed coins as context |
+| A GitHub account withdraws delegated fees for the first time ever | Yes, naming the coin the withdrawal is attributed to |
+| The same account withdraws again, on the same coin or any other | No |
+| One first-ever withdrawal pays several coins | Once |
+| A first-ever withdrawal cannot be attributed to a coin | No card; the event stays on the API as unresolved |
 | Another token has the same name but a different CA | It is a different coin |
 
-The key is the **numeric GitHub user ID + full mint address**. A developer's
-first-ever GitHub claim is additional context, not a gate that excludes their
-first claim on a different coin. Mere delegation does not trigger an alert.
+The key is the **numeric GitHub user ID**, and "first-ever" is read from the
+lifetime totals in the on-chain claim event, so a restart or a lost history
+volume cannot make a repeat claimer look new. Mere delegation does not
+trigger an alert.
 
 The [product contract](docs/product.md) explains this using the owner's
 three.ws / THREE example and sets out attribution, history and delivery rules.
@@ -69,9 +71,10 @@ This is the standalone home for the concept, extracted from
 existing TypeScript monitor, enrichment clients, Telegram delivery, diagnostics
 and tests. The source can build and run independently of the general SDK.
 
-The runtime implements the per-coin rule with same-transaction
-`DistributeCreatorFeesEvent` evidence. It never selects a mint by market cap or
-by a historical shared-PDA candidate list. Unattributed withdrawals remain in
+The runtime attributes a withdrawal to a coin from `DistributeCreatorFeesEvent`
+evidence: in the claim transaction itself, or in the fee account's
+distributions since its previous claim. It never selects a mint by market cap
+or by a historical shared-PDA candidate list. Unattributed withdrawals remain in
 the event/API stream without producing a channel card. A fee sweep, which only
 moves fees into the creator vault ahead of a claim, is never treated as a claim. See the
 [2026-09-15 repair audit](docs/audit-2026-09-15.md) for evidence and limitations.

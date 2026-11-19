@@ -5,11 +5,11 @@ reward claims for GitHub-linked coins, enriched with market data, developer
 history and socials. Its dedicated home is
 [nirholas/pumpfun-github-claims](https://github.com/nirholas/pumpfun-github-claims).
 
-Read the [product contract](product.md) first. It defines one alert
-per **numeric GitHub user ID and full mint address**. Previous claims on other
-coins provide context and must not suppress a first claim on a new coin.
-Repeated claims for the same pair stay out. A developer need not launch the coin
-or put its CA in GitHub.
+Read the [product contract](product.md) first. It defines one alert per
+GitHub fee account, keyed by **numeric GitHub user ID**, on that account's
+first-ever withdrawal as proven by the claim event's on-chain lifetime totals.
+Later withdrawals, on the same coin or another, stay out. A developer need not
+launch the coin or put its CA in GitHub.
 
 ## Existing components
 
@@ -36,8 +36,8 @@ The runtime follows this flow:
 ```text
 Successful GitHub claim transaction
     → payment evidence and stable GitHub identity
+    → on-chain first-ever check from the event's lifetime totals
     → evidence-backed coin attribution (or unresolved record)
-    → durable first-claim check for the developer–mint pair
     → bounded market/project/social enrichment and developer history
     → pending delivery → channel card → delivered state
 ```

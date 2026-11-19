@@ -45,18 +45,20 @@ match alone never vouches for a new account.
 Trade buttons are limited to verified relationships. Every card is a research
 lead, not an endorsement.
 
-## One alert per developer and coin
+## One alert per GitHub fee account
 
 | Claim | Notify? |
 | --- | --- |
-| Developer first claims coin A | Yes |
-| Developer claims A again | No |
-| Same developer first claims coin B | Yes, with previous claimed coins as context |
+| A GitHub account withdraws delegated fees for the first time ever | Yes, naming the coin the withdrawal is attributed to |
+| The same account withdraws again, on the same coin or any other | No |
+| One first-ever withdrawal pays several coins | Once |
+| A first-ever withdrawal cannot be attributed to a coin | No card; the event stays on the API as unresolved |
 | Another token has the same name but a different CA | It is a different coin |
 
-The key is the **numeric GitHub user ID + full mint address**. A developer's
-first-ever GitHub claim is additional context, not a gate that excludes their
-first claim on a different coin. Mere delegation does not trigger an alert.
+The key is the **numeric GitHub user ID**, and "first-ever" is read from the
+lifetime totals in the on-chain claim event, so a restart or a lost history
+volume cannot make a repeat claimer look new. Mere delegation does not
+trigger an alert.
 
 The [product contract](docs/product.md) explains this using the owner's
 three.ws / THREE example and sets out attribution, history and delivery rules.
