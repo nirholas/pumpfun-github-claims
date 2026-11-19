@@ -43,3 +43,22 @@ describe('token GitHub links', () => {
         expect(info?.githubUrls).toEqual([]);
     });
 });
+
+describe('DexScreener fallback links', () => {
+    it('reads string links and ignores malformed ones', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            if (url.includes('pump.fun')) return { ok: false, status: 404 };
+            return {
+                ok: true,
+                json: () => Promise.resolve({ pairs: [{ baseToken: { name: 'Coin', symbol: 'C' }, info: {
+                    websites: [{ url: 42 }],
+                    socials: [{ type: 'twitter', url: 'https://x.com/coin' }, { type: 'telegram' }],
+                } }] }),
+            };
+        }));
+        const info = await fetchTokenInfo('MintDexFallback1');
+        expect(info?.twitter).toBe('https://x.com/coin');
+        expect(info?.website).toBeUndefined();
+        expect(info?.telegram).toBeUndefined();
+    });
+});

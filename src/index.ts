@@ -680,8 +680,8 @@ async function main(): Promise<void> {
         );
 
     // ── Start ─────────────────────────────────────────────────────────
-    if (config.feed.claims) {
-        await claimMonitor!.start();
+    if (claimMonitor) {
+        await claimMonitor.start();
         log.info('Claim monitor started');
     }
     // Start the event monitor only when something can consume it. It subscribes
@@ -772,12 +772,13 @@ async function main(): Promise<void> {
     // Without this a blocked channel or a dead websocket is only visible to
     // whoever thinks to curl /health on a private service, which is how this
     // feed stayed dark for six weeks.
-    const watchdog = config.alertChatId
+    const alertChatId = config.alertChatId;
+    const watchdog = alertChatId
         ? new Watchdog({
             label: `PumpFun feed (${config.profile ?? 'custom'}) → ${config.channelId}`,
             envFile: process.env.ENV_FILE ?? (config.profile === 'github-first-claims' ? '.env.claims' : '.env'),
             send: async (text) => {
-                await bot.api.sendMessage(config.alertChatId as string, text, { link_preview_options: { is_disabled: true } });
+                await bot.api.sendMessage(alertChatId, text, { link_preview_options: { is_disabled: true } });
             },
             delivery: () => ({
                 blocked: !delivery.healthy,

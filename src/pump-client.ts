@@ -235,6 +235,20 @@ async function fetchTokenInfoPump(mint: string): Promise<TokenInfo | null> {
     }
 }
 
+/**
+ * The `url` of the first entry in a DexScreener link list, or of the first
+ * entry of `type`, when it is a non-empty string.
+ */
+function linkUrl(list: unknown, type?: string): string | undefined {
+    if (!Array.isArray(list)) return undefined;
+    const entry: unknown = type === undefined
+        ? list[0]
+        : list.find((e: unknown) => typeof e === 'object' && e !== null && (e as Record<string, unknown>).type === type);
+    if (typeof entry !== 'object' || entry === null) return undefined;
+    const url = (entry as Record<string, unknown>).url;
+    return typeof url === 'string' && url ? url : undefined;
+}
+
 /** Fallback: DexScreener API (partial data — no description/creator/GitHub URLs). */
 async function fetchTokenInfoDexScreener(mint: string): Promise<TokenInfo | null> {
     try {
@@ -250,9 +264,6 @@ async function fetchTokenInfoDexScreener(mint: string): Promise<TokenInfo | null
 
         const base = pair.baseToken as Record<string, unknown> | undefined;
         const info = pair.info as Record<string, unknown> | undefined;
-        const socials = Array.isArray(info?.socials)
-            ? (info!.socials as Array<Record<string, string>>)
-            : [];
 
         log.debug('DexScreener fallback used for %s', mint.slice(0, 8));
 
@@ -285,9 +296,9 @@ async function fetchTokenInfoDexScreener(mint: string): Promise<TokenInfo | null
             isNsfw: false,
             isBanned: false,
             isHackathon: false,
-            website: (info?.websites as Array<Record<string, string>>)?.[0]?.url,
-            twitter: socials.find((s) => s.type === 'twitter')?.url,
-            telegram: socials.find((s) => s.type === 'telegram')?.url,
+            website: linkUrl(info?.websites),
+            twitter: linkUrl(info?.socials, 'twitter'),
+            telegram: linkUrl(info?.socials, 'telegram'),
             githubUrls: [],
         };
     } catch (err) {
