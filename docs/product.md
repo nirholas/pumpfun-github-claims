@@ -116,7 +116,7 @@ with bounded concurrency and deadlines. Keep discovery and delivery state
 separate, persist pending deliveries, and retry the same event on send failure.
 Replays, restarts and concurrent workers must not create duplicate pair alerts.
 
-## Implementation status — September 15, 2026
+## Implementation status: September 15, 2026
 
 This document is the product contract. The repaired `src/` implementation now
 enforces the core per-coin rule:

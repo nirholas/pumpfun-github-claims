@@ -2,7 +2,7 @@
 
 > Pump.fun GitHub Claims: first-time fee claims for GitHub-linked coins. Price, market cap, developer history and socials. Read-only Telegram feed.
 
-pumpfun-github-claims is an open-source repository by nirholas, part of the three.ws ecosystem.
+pumpfun-github-claims is a public repository by nirholas (readable source, no open-source license granted), part of the three.ws ecosystem.
 
 ## Docs
 

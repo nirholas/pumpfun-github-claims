@@ -1,7 +1,8 @@
 {
   "name": "@nirholas/pumpfun-github-claims",
   "version": "0.1.0",
-  "description": "Pump.fun GitHub Claims — read-only Telegram intelligence for first reward claims on GitHub-linked coins",
+  "description": "Pump.fun GitHub Claims: read-only Telegram alerts for the first fee-reward claim by a GitHub-linked developer on Solana",
+  "keywords": ["pump-fun", "solana", "telegram-bot", "github", "creator-fees", "on-chain-data", "typescript"],
   "type": "module",
   "engines": {
     "node": "^22.20.0 || >=24.5.0"

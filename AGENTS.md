@@ -1,4 +1,4 @@
-# Pump.fun GitHub Claims — contributor guidance
+# Pump.fun GitHub Claims: contributor guidance
 
 Read [the product contract](docs/product.md) and
 [implementation status](docs/implementation-status.md) before changing behavior.

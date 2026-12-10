@@ -1,12 +1,7 @@
-# Pump.fun GitHub Claims 🛠️ 💊🟢
-
-<!-- three.ws:badges -->
-[![GitHub stars](https://img.shields.io/github/stars/nirholas/pumpfun-github-claims?style=flat&logo=github)](https://github.com/nirholas/pumpfun-github-claims/stargazers) [![Last commit](https://img.shields.io/github/last-commit/nirholas/pumpfun-github-claims?style=flat)](https://github.com/nirholas/pumpfun-github-claims/commits) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat)](https://github.com/nirholas/pumpfun-github-claims/pulls) [![AI agent friendly](https://img.shields.io/badge/AI%20agents-AGENTS.md%20%2B%20llms.txt-6d5dfc?style=flat)](https://github.com/nirholas/pumpfun-github-claims/blob/HEAD/AGENTS.md)
-<!-- /three.ws:badges -->
+# Pump.fun GitHub Claims: Telegram alerts for first fee claims on GitHub-linked coins
 
 
-**First-time fee claims for GitHub-linked coins.** Price, market cap, developer
-history, project activity, socials and more — a read-only Telegram feed.
+Pump.fun GitHub Claims is a read-only Telegram feed and TypeScript monitor that watches Solana for the first time a GitHub account withdraws the pump.fun trading-fee rewards delegated to it, then posts a card with the coin's price, market cap, developer history, project activity and socials.
 
 [Follow @pumpfunclaims](https://t.me/pumpfunclaims) ·
 [Product rules](docs/product.md) · [Architecture](docs/architecture.md) ·
@@ -83,7 +78,7 @@ This repository's creation does not change the live channel deployment.
 
 ## Local development
 
-Requires Node.js 22 or newer.
+Requires Node.js 22.20 or newer, or 24.5 or newer (`engines.node` in `package.json`).
 
 ```bash
 npm ci
@@ -109,21 +104,59 @@ inherited source for compatibility but are disabled by that profile.
 
 ## Community
 
-**PumpFun Tracker [Github Claims] 🛠️ 💊🟢 — Pump.fun GitHub Claims**
+**PumpFun Tracker [Github Claims]: Pump.fun GitHub Claims**
 
 - Feed: [t.me/pumpfunclaims](https://t.me/pumpfunclaims)
 - Suggestions: DM [@nichxbt](https://t.me/nichxbt)
 - Related bots: [@pfclaimsbot](https://t.me/pfclaimsbot), [@cryptocurrencyvisionbot](https://t.me/cryptocurrencyvisionbot)
 - Graduation channel: [@migratedpumpfun](https://t.me/migratedpumpfun)
 
-More channels coming soon. These are community links; verify the actual posting
-bot through the deployment configuration.
+These are community links; verify the actual posting bot through the deployment
+configuration.
 
 ## Source and license
 
 See [provenance](docs/provenance.md) for the extraction revision and boundaries.
 Copyright 2026 nirholas. The upstream [license](LICENSE) is preserved; this
 public repository does not grant an open-source license.
+
+## FAQ
+
+### What is a GitHub fee claim on pump.fun?
+
+A coin's creator can delegate its trading-fee rewards to a GitHub identity. When that developer withdraws them, the claim event names the GitHub fee account. This project alerts on the first-ever withdrawal of each GitHub account, because it is a new reason for traders to look at the developer and the project.
+
+### How do I follow the feed?
+
+Join [t.me/pumpfunclaims](https://t.me/pumpfunclaims). It is read-only for readers: the bot only posts cards to the channel.
+
+### Does it alert on every claim?
+
+No. There is one alert per numeric GitHub user ID. A repeat claim by the same account, on the same coin or another, produces no card, and one first-ever withdrawal that pays several coins is announced once. See [One alert per GitHub fee account](#one-alert-per-github-fee-account).
+
+### How does it know a claim is the first one?
+
+It reads the lifetime totals in the on-chain claim event, not a local history file, so a restart or a lost data volume cannot make a repeat claimer look new.
+
+### How does it know which coin a claim is for?
+
+From `DistributeCreatorFeesEvent` evidence: either the claim transaction names the coin, or one coin paid at least 90% of the withdrawn fees into that fee account since its previous claim. If neither holds, the claim is labelled Unresolved and no card is posted. See [How traders should read the labels](#how-traders-should-read-the-labels).
+
+### How does it handle impersonation and lookalike accounts?
+
+A GitHub account younger than 30 days claiming a coin that is a smaller copy of a same-name coin, or that points at a repository created in the last 7 days, is held and not posted. A matching repository owner alone never vouches for a new account.
+
+### Is this financial advice, and are the buy buttons safe?
+
+No. Every card is a research lead, not an endorsement. Trade buttons appear only for verified relationships.
+
+### Can I run my own instance?
+
+Yes. You need Node.js 22.20+ or 24.5+, your own Telegram bot token and channel, and Solana RPC endpoints. `npm ci && npm run check` runs typecheck, lint, tests and a build without any credentials; configure `.env` from `.env.example` and run `npm run build && npm start` to publish. `npm start` sends real alerts to the configured channel.
+
+### Is it open source?
+
+The code is public to read, but this repository does not grant an open-source license (see [LICENSE](LICENSE)).
 
 ## Star History
 
